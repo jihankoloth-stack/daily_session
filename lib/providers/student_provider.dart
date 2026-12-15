@@ -1,10 +1,9 @@
 import 'dart:async';
-import 'dart:io';
+import 'package:image_picker/image_picker.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:mini_project/core/utils/error_handler.dart';
 import 'package:mini_project/models/student_model.dart';
-import 'package:mini_project/services/firebase_bootstrap.dart';
 import 'package:mini_project/services/storage_service.dart';
 import 'package:mini_project/services/student_service.dart';
 
@@ -58,13 +57,12 @@ class StudentProvider extends ChangeNotifier {
   bool get activeOnly => _activeOnly;
 
   void bindUser(String? userId) {
-    if (!FirebaseBootstrap.isInitialized) return;
     if (_boundUserId == userId) return;
     _boundUserId = userId;
     _sub?.cancel();
+    _students = [];
 
     if (userId == null) {
-      _students = [];
       _isLoading = false;
       _errorMessage = null;
       notifyListeners();
@@ -79,12 +77,14 @@ class StudentProvider extends ChangeNotifier {
         .watchStudents(userId)
         .listen(
           (list) {
+            if (_boundUserId != userId) return;
             _students = list;
             _isLoading = false;
             _errorMessage = null;
             notifyListeners();
           },
           onError: (Object error) {
+            if (_boundUserId != userId) return;
             _isLoading = false;
             _errorMessage = ErrorHandler.getMessage(error);
             notifyListeners();
@@ -113,7 +113,7 @@ class StudentProvider extends ChangeNotifier {
     required String name,
     String? email,
     String? phone,
-    File? imageFile,
+    XFile? imageFile,
     bool isActive = true,
   }) async {
     final uid = _boundUserId;
@@ -150,7 +150,7 @@ class StudentProvider extends ChangeNotifier {
     required String name,
     String? email,
     String? phone,
-    File? imageFile,
+    XFile? imageFile,
     bool clearPhoto = false,
     required bool isActive,
   }) async {

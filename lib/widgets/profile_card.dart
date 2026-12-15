@@ -16,24 +16,26 @@ class ProfileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      color: AppTheme.buttonColor,
-      margin: const EdgeInsets.only(bottom: 14),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
         onTap: onTap,
         title: Text(
           name,
           style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
+            color: AppTheme.deepNavy,
+            fontWeight: FontWeight.w700,
             fontSize: 16,
           ),
         ),
-        leading: Icon(icon, color: Colors.white),
+        leading: CircleAvatar(
+          backgroundColor: AppTheme.cardSoftBlue,
+          foregroundColor: AppTheme.primaryColor,
+          child: Icon(icon, size: 20),
+        ),
         trailing: const Icon(
-          Icons.arrow_forward_ios,
-          color: Colors.white,
-          size: 18,
+          Icons.chevron_right_rounded,
+          color: AppTheme.mutedText,
+          size: 22,
         ),
       ),
     );

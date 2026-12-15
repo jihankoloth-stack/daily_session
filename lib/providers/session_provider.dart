@@ -9,7 +9,6 @@ import 'package:mini_project/models/scheduled_activity_model.dart';
 import 'package:mini_project/models/session_model.dart';
 import 'package:mini_project/models/student_model.dart';
 import 'package:mini_project/services/activity_service.dart';
-import 'package:mini_project/services/firebase_bootstrap.dart';
 import 'package:mini_project/services/session_service.dart';
 
 class SessionProvider extends ChangeNotifier {
@@ -51,15 +50,14 @@ class SessionProvider extends ChangeNotifier {
   String newActivityId() => _sessionSvc.newActivityId();
 
   void bindUser(String? userId) {
-    if (!FirebaseBootstrap.isInitialized) return;
     if (_boundUserId == userId) return;
     _boundUserId = userId;
     _sessionsSub?.cancel();
     _activitiesSub?.cancel();
+    _sessions = [];
+    _activities = [];
 
     if (userId == null) {
-      _sessions = [];
-      _activities = [];
       _isLoading = false;
       _errorMessage = null;
       notifyListeners();
@@ -74,12 +72,14 @@ class SessionProvider extends ChangeNotifier {
         .watchSessions(userId)
         .listen(
           (list) {
+            if (_boundUserId != userId) return;
             _sessions = list;
             _isLoading = false;
             _errorMessage = null;
             notifyListeners();
           },
           onError: (Object error) {
+            if (_boundUserId != userId) return;
             _isLoading = false;
             _errorMessage = ErrorHandler.getMessage(error);
             notifyListeners();
@@ -90,11 +90,13 @@ class SessionProvider extends ChangeNotifier {
         .watchAllActivities(userId)
         .listen(
           (list) {
+            if (_boundUserId != userId) return;
             _activities = list;
             _isLoading = false;
             notifyListeners();
           },
           onError: (Object error) {
+            if (_boundUserId != userId) return;
             _isLoading = false;
             _errorMessage = ErrorHandler.getMessage(error);
             notifyListeners();
@@ -126,19 +128,15 @@ class SessionProvider extends ChangeNotifier {
       });
   }
 
-  List<SessionModel> get todayMorningSessions => todaySessions
-      .where((s) => s.sessionType == SessionType.morning)
-      .toList();
+  List<SessionModel> get todayMorningSessions =>
+      todaySessions.where((s) => s.sessionType == SessionType.morning).toList();
 
-  List<SessionModel> get todayEveningSessions => todaySessions
-      .where((s) => s.sessionType == SessionType.evening)
-      .toList();
+  List<SessionModel> get todayEveningSessions =>
+      todaySessions.where((s) => s.sessionType == SessionType.evening).toList();
 
   List<ScheduledActivityModel> get todayActivities {
     final today = DateTimeUtils.todayDateKey();
-    return _activities
-        .where((a) => a.dateKey == today && !a.isBreak)
-        .toList()
+    return _activities.where((a) => a.dateKey == today && !a.isBreak).toList()
       ..sort((a, b) => a.startMinutes.compareTo(b.startMinutes));
   }
 

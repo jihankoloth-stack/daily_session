@@ -1,3 +1,4 @@
+import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
@@ -23,10 +24,8 @@ class MorningViewScreen extends StatelessWidget {
     final completedCount = activities.where((a) => a.isCompleted).length;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text("Today's Activities"),
-      ),
-      body: SafeArea(
+      appBar: AppBar(title: const Text("Today's Activities")),
+      body: AppPageBody(
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -41,8 +40,11 @@ class MorningViewScreen extends StatelessWidget {
                   color: AppTheme.cardLightBlue,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 14,
+                  runSpacing: 10,
                   children: [
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -115,10 +117,11 @@ class MorningViewScreen extends StatelessWidget {
                               act.endMinutes,
                             ),
                             isCompleted: act.isCompleted,
-                            onToggle: () => sessionProv.toggleActivityCompletion(
-                              activity: act,
-                              isCompleted: !act.isCompleted,
-                            ),
+                            onToggle: () =>
+                                sessionProv.toggleActivityCompletion(
+                                  activity: act,
+                                  isCompleted: !act.isCompleted,
+                                ),
                           );
                         },
                       ),

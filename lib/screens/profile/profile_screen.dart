@@ -1,3 +1,5 @@
+import 'package:mini_project/widgets/stored_avatar.dart';
+import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
@@ -21,8 +23,15 @@ class ProfileScreen extends StatelessWidget {
     );
     if (!confirmed || !context.mounted) return;
 
-    await context.read<AppAuthProvider>().logout();
+    final auth = context.read<AppAuthProvider>();
+    final success = await auth.logout();
     if (!context.mounted) return;
+    if (!success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(auth.errorMessage ?? 'Unable to sign out.')),
+      );
+      return;
+    }
     context.read<StudentProvider>().bindUser(null);
     context.read<SessionProvider>().bindUser(null);
 
@@ -38,71 +47,86 @@ class ProfileScreen extends StatelessWidget {
     final auth = context.watch<AppAuthProvider>();
     final profile = auth.userProfile;
     final name = auth.displayName;
-    final email = profile?.email ?? auth.firebaseUser?.email ?? '';
+    final email = profile?.email ?? auth.email ?? '';
     final photoUrl = profile?.photoUrl;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
-      body: SafeArea(
+      body: AppPageBody(
+        maxWidth: 680,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
-              const SizedBox(height: 10),
-              CircleAvatar(
-                backgroundColor: AppTheme.deepNavy,
-                radius: 54,
-                backgroundImage: (photoUrl != null && photoUrl.isNotEmpty)
-                    ? NetworkImage(photoUrl)
-                    : null,
-                child: (photoUrl == null || photoUrl.isEmpty)
-                    ? Text(
-                        name.isNotEmpty ? name[0].toUpperCase() : 'U',
+              Card(
+                color: AppTheme.cardSoftBlue,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 28,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      StoredAvatar(
+                        backgroundColor: AppTheme.deepNavy,
+                        radius: 40,
+                        photoPath: photoUrl,
+                        child: (photoUrl == null || photoUrl.isEmpty)
+                            ? Text(
+                                name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 38,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              )
+                            : null,
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        name,
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 38,
                           fontWeight: FontWeight.bold,
+                          fontSize: 24,
+                          color: AppTheme.deepNavy,
                         ),
-                      )
-                    : null,
-              ),
-              const SizedBox(height: 14),
-              Text(
-                name,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 24,
-                  color: AppTheme.deepNavy,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                email.isNotEmpty ? email : 'Daily Session Manager',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w500,
-                  color: Colors.black54,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: AppTheme.cardLightBlue,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Text(
-                  profile?.role ?? 'Coordinator',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.navyBlue,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        email.isNotEmpty ? email : 'Daily Session Manager',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w500,
+                          color: Colors.black54,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.cardLightBlue,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(
+                          profile?.role.label ?? 'Account',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.navyBlue,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 16),
               ProfileCard(
                 name: 'My Details',
                 icon: Icons.person_outline,

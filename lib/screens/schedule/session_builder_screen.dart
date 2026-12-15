@@ -1,3 +1,4 @@
+import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
@@ -201,7 +202,10 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
       if (isStart) {
         _sessionStartMinutes = mins;
         if (_sessionEndMinutes <= _sessionStartMinutes) {
-          _sessionEndMinutes = (_sessionStartMinutes + 60).clamp(0, 23 * 60 + 59);
+          _sessionEndMinutes = (_sessionStartMinutes + 60).clamp(
+            0,
+            23 * 60 + 59,
+          );
         }
         _recalculateIfAutomatic();
       } else {
@@ -223,7 +227,8 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
 
     final isBreakInit = editing?.isBreak ?? startAsBreak;
     var isBreak = isBreakInit;
-    var categoryId = editing?.categoryId ??
+    var categoryId =
+        editing?.categoryId ??
         (_sessionType == SessionType.evening
             ? ActivityCategories.eveningDiscussion
             : ActivityCategories.morningQuote);
@@ -235,7 +240,8 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
     final notesController = TextEditingController(text: editing?.notes ?? '');
     var titleEdited = editing != null;
 
-    var durationMinutes = editing?.durationMinutes ??
+    var durationMinutes =
+        editing?.durationMinutes ??
         (isBreak ? 10 : defaultCat.defaultDurationMinutes);
     final durationController = TextEditingController(
       text: durationMinutes.toString(),
@@ -249,7 +255,9 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
     var endMinutes = editing?.endMinutes ?? (startMinutes + durationMinutes);
 
     final selectedStudentIds = List<String>.from(editing?.studentIds ?? []);
-    final studentNamesMap = Map<String, String>.from(editing?.studentNames ?? {});
+    final studentNamesMap = Map<String, String>.from(
+      editing?.studentNames ?? {},
+    );
     var studentSearch = '';
 
     final allStudents = studentProv.allStudents;
@@ -257,6 +265,7 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -302,7 +311,9 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                       Text(
                         editing == null
                             ? (isBreak ? 'Add Break' : 'Add Scheduled Activity')
-                            : (isBreak ? 'Edit Break' : 'Edit Scheduled Activity'),
+                            : (isBreak
+                                  ? 'Edit Break'
+                                  : 'Edit Scheduled Activity'),
                         style: const TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.bold,
@@ -339,6 +350,7 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                         const SizedBox(height: 8),
                         DropdownButtonFormField<String>(
                           initialValue: categoryId,
+                          isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Activity Category',
                             prefixIcon: Icon(Icons.category_outlined),
@@ -351,7 +363,12 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                                     children: [
                                       Icon(cat.icon, size: 18),
                                       const SizedBox(width: 8),
-                                      Text(cat.name),
+                                      Flexible(
+                                        child: Text(
+                                          cat.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -470,9 +487,10 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                                         ),
                                   );
                                   if (picked != null) {
-                                    final s = DateTimeUtils.minutesFromTimeOfDay(
-                                      picked,
-                                    );
+                                    final s =
+                                        DateTimeUtils.minutesFromTimeOfDay(
+                                          picked,
+                                        );
                                     setModalState(() {
                                       startMinutes = s;
                                       if (endMinutes <= startMinutes) {
@@ -503,9 +521,10 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                                         ),
                                   );
                                   if (picked != null) {
-                                    final e = DateTimeUtils.minutesFromTimeOfDay(
-                                      picked,
-                                    );
+                                    final e =
+                                        DateTimeUtils.minutesFromTimeOfDay(
+                                          picked,
+                                        );
                                     setModalState(() {
                                       endMinutes = e;
                                       if (endMinutes > startMinutes) {
@@ -594,8 +613,8 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                                       studentId: student.id,
                                       studentName: student.name,
                                       activityId: activityId,
-                                      activityTitle:
-                                          titleController.text.trim(),
+                                      activityTitle: titleController.text
+                                          .trim(),
                                       startMinutes: startMinutes,
                                       endMinutes: effectiveEnd,
                                       currentSessionDrafts: _drafts,
@@ -804,9 +823,9 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
     final authProv = context.read<AppAuthProvider>();
     final userId = authProv.currentUserId;
     if (userId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please sign in first.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please sign in first.')));
       return;
     }
 
@@ -844,7 +863,10 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('• ', style: TextStyle(color: AppTheme.errorRed)),
+                          const Text(
+                            '• ',
+                            style: TextStyle(color: AppTheme.errorRed),
+                          ),
                           Expanded(child: Text(msg)),
                         ],
                       ),
@@ -881,7 +903,11 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
       title: _titleController.text.trim(),
       sessionType: _sessionType,
       dateKey: dateKey,
-      date: DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day),
+      date: DateTime(
+        _selectedDate.year,
+        _selectedDate.month,
+        _selectedDate.day,
+      ),
       startMinutes: _sessionStartMinutes,
       endMinutes: _sessionEndMinutes,
       description: _descriptionController.text.trim(),
@@ -891,8 +917,9 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
       status: _sessionStatus,
       schedulingMode: _schedulingMode,
       totalActivities: _drafts.where((d) => !d.isBreak).length,
-      completedActivities:
-          _drafts.where((d) => !d.isBreak && d.isCompleted).length,
+      completedActivities: _drafts
+          .where((d) => !d.isBreak && d.isCompleted)
+          .length,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     );
@@ -910,7 +937,7 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
           content: Text(
             _isEditing
                 ? 'Schedule updated successfully.'
-                : 'Session schedule saved to Firestore.',
+                : 'Session schedule saved to Supabase.',
           ),
           backgroundColor: AppTheme.completedGreenText,
         ),
@@ -934,7 +961,7 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
       appBar: AppBar(
         title: Text(_isEditing ? 'Edit Schedule' : 'Create Session Schedule'),
       ),
-      body: SafeArea(
+      body: AppPageBody(
         child: Form(
           key: _formKey,
           child: Column(
@@ -972,6 +999,9 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                             ),
                             const SizedBox(height: 12),
                             SegmentedButton<SessionType>(
+                              direction: MediaQuery.sizeOf(context).width < 420
+                                  ? Axis.vertical
+                                  : Axis.horizontal,
                               segments: SessionType.values
                                   .map(
                                     (t) => ButtonSegment(
@@ -1005,6 +1035,7 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                                 Expanded(
                                   child: DropdownButtonFormField<SessionStatus>(
                                     initialValue: _sessionStatus,
+                                    isExpanded: true,
                                     decoration: const InputDecoration(
                                       labelText: 'Status',
                                       isDense: true,
@@ -1019,6 +1050,7 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                                             value: s,
                                             child: Text(
                                               s.displayName,
+                                              overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
                                                 fontSize: 13,
                                               ),
@@ -1104,6 +1136,9 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                             ),
                             const SizedBox(height: 8),
                             SegmentedButton<SchedulingMode>(
+                              direction: MediaQuery.sizeOf(context).width < 420
+                                  ? Axis.vertical
+                                  : Axis.horizontal,
                               segments: const [
                                 ButtonSegment(
                                   value: SchedulingMode.automatic,
@@ -1222,7 +1257,12 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: _drafts.length,
-                        onReorderItem: _moveActivity,
+                        onReorder: (oldIndex, newIndex) {
+                          _moveActivity(
+                            oldIndex,
+                            oldIndex < newIndex ? newIndex - 1 : newIndex,
+                          );
+                        },
                         itemBuilder: (context, index) {
                           final item = _drafts[index];
                           final studentsLabel = item.isBreak
@@ -1397,7 +1437,9 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                                 ),
                               )
                             : Text(
-                                _isEditing ? 'Update Schedule' : 'Save Schedule',
+                                _isEditing
+                                    ? 'Update Schedule'
+                                    : 'Save Schedule',
                               ),
                       ),
                     ),

@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/utils/date_time_utils.dart';
 
@@ -130,11 +129,9 @@ class ScheduledActivityModel {
       'studentNames': studentNames,
       'completedStudentIds': completedStudentIds,
       'isCompleted': isCompleted,
-      'completedAt': completedAt != null
-          ? Timestamp.fromDate(completedAt!)
-          : null,
-      'createdAt': Timestamp.fromDate(createdAt),
-      'updatedAt': Timestamp.fromDate(updatedAt),
+      'completedAt': completedAt?.toIso8601String(),
+      'createdAt': createdAt.toIso8601String(),
+      'updatedAt': updatedAt.toIso8601String(),
     };
   }
 
@@ -187,7 +184,6 @@ class ScheduledActivityModel {
   }
 
   static DateTime _parseDate(dynamic value) {
-    if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
     if (value is String) return DateTime.tryParse(value) ?? DateTime.now();
     return DateTime.now();
@@ -195,7 +191,6 @@ class ScheduledActivityModel {
 
   static DateTime? _parseOptionalDate(dynamic value) {
     if (value == null) return null;
-    if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
     if (value is String) return DateTime.tryParse(value);
     return null;

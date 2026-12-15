@@ -1,3 +1,5 @@
+import 'package:mini_project/widgets/stored_avatar.dart';
+import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
 import 'package:mini_project/core/utils/date_time_utils.dart';
@@ -79,10 +81,8 @@ class StudentDetailScreen extends StatelessWidget {
         actions: [
           IconButton(
             tooltip: 'Edit student',
-            onPressed: () => showStudentFormSheet(
-              context: context,
-              existing: student,
-            ),
+            onPressed: () =>
+                showStudentFormSheet(context: context, existing: student),
             icon: const Icon(Icons.edit_outlined),
           ),
           IconButton(
@@ -92,7 +92,7 @@ class StudentDetailScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: SafeArea(
+      body: AppPageBody(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -102,14 +102,10 @@ class StudentDetailScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   children: [
-                    CircleAvatar(
+                    StoredAvatar(
                       radius: 42,
                       backgroundColor: AppTheme.cardLightBlue,
-                      backgroundImage:
-                          (student.photoUrl != null &&
-                              student.photoUrl!.isNotEmpty)
-                          ? NetworkImage(student.photoUrl!)
-                          : null,
+                      photoPath: student.photoUrl,
                       child:
                           (student.photoUrl == null ||
                               student.photoUrl!.isEmpty)

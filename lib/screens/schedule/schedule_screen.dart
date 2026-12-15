@@ -1,3 +1,4 @@
+import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
@@ -58,9 +59,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final ok = await prov.deleteSession(session.id);
     if (!mounted) return;
     if (ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('"${session.title}" deleted.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('"${session.title}" deleted.')));
     } else if (prov.errorMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -82,20 +83,23 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         actions: [
           IconButton(
             tooltip: 'Create new session',
-            onPressed: () => Navigator.pushNamed(
-              context,
-              AppRoutes.sessionBuilder,
-            ),
+            onPressed: () =>
+                Navigator.pushNamed(context, AppRoutes.sessionBuilder),
             icon: const Icon(Icons.add_circle_outline),
           ),
         ],
       ),
-      body: SafeArea(
+      body: AppPageBody(
         child: Column(
           children: [
             Container(
-              color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+              margin: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border.all(color: AppTheme.outline),
+                borderRadius: BorderRadius.circular(18),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -105,7 +109,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                       segments: [
                         ButtonSegment(
                           value: _ScheduleTimeFilter.today,
-                          label: Text('Today (${provider.todaySessions.length})'),
+                          label: Text(
+                            'Today (${provider.todaySessions.length})',
+                          ),
                         ),
                         ButtonSegment(
                           value: _ScheduleTimeFilter.upcoming,
@@ -148,8 +154,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                               label: Text('${type.shortLabel} Sessions'),
                               selected: _typeFilter == type,
                               onSelected: (_) => setState(
-                                () => _typeFilter =
-                                    _typeFilter == type ? null : type,
+                                () => _typeFilter = _typeFilter == type
+                                    ? null
+                                    : type,
                               ),
                             ),
                           ),
@@ -176,7 +183,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                       ),
                     )
                   : ListView.builder(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
                       itemCount: sessions.length,
                       itemBuilder: (context, index) {
                         final session = sessions[index];
@@ -201,10 +208,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.pushNamed(
-          context,
-          AppRoutes.sessionBuilder,
-        ),
+        onPressed: () => Navigator.pushNamed(context, AppRoutes.sessionBuilder),
         icon: const Icon(Icons.add),
         label: const Text('Create Session'),
       ),
@@ -250,7 +254,8 @@ class _SessionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pct = session.completionPercentage;
-    final isDone = session.status == SessionStatus.completed ||
+    final isDone =
+        session.status == SessionStatus.completed ||
         (session.totalActivities > 0 &&
             session.completedActivities == session.totalActivities);
 
@@ -269,8 +274,9 @@ class _SessionCard extends StatelessWidget {
                 children: [
                   CircleAvatar(
                     radius: 20,
-                    backgroundColor: _typeColor(session.sessionType)
-                        .withValues(alpha: 0.12),
+                    backgroundColor: _typeColor(
+                      session.sessionType,
+                    ).withValues(alpha: 0.12),
                     child: Icon(
                       _typeIcon(session.sessionType),
                       color: _typeColor(session.sessionType),
@@ -310,7 +316,10 @@ class _SessionCard extends StatelessWidget {
                       if (value == 'delete') onDelete();
                     },
                     itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Edit Schedule')),
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Edit Schedule'),
+                      ),
                       PopupMenuItem(
                         value: 'delete',
                         child: Text(
@@ -346,7 +355,10 @@ class _SessionCard extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 10),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -366,7 +378,6 @@ class _SessionCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -389,7 +400,6 @@ class _SessionCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const Spacer(),
                   Text(
                     '${session.completedActivities}/${session.totalActivities} done ($pct%)',
                     style: const TextStyle(

@@ -1,303 +1,286 @@
 import 'dart:async';
-import 'dart:io';
+import 'package:image_picker/image_picker.dart';
 
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/utils/error_handler.dart';
 import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/services/auth_service.dart';
-import 'package:mini_project/services/firebase_bootstrap.dart';
 import 'package:mini_project/services/storage_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-class AppAuthProvider extends ChangeNotifier {
-  final AuthService? _authServiceOverride;
-  final StorageService? _storageServiceOverride;
+class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
+  AppAuthProvider({AuthService? authService, StorageService? storageService})
+    : _service = authService ?? AuthService(),
+      _storage = storageService ?? StorageService();
 
-  AuthService? _authService;
-  StorageService? _storageService;
+  final AuthService _service;
+  final StorageService _storage;
+  StreamSubscription<AuthState>? _subscription;
+  UserModel? _profile;
+  Session? _session;
+  Future<void>? _initialization;
+  Future<void>? _profileRequest;
+  int _generation = 0;
+  bool _disposed = false;
+  bool _initializing = true;
+  bool _loadingProfile = false;
+  bool _loading = false;
+  String? _error;
+  String? _profileError;
+  bool _awaitingConfirmation = false;
+  bool _recoveringPassword = false;
 
-  StreamSubscription<User?>? _authSub;
-  StreamSubscription<UserModel?>? _profileSub;
-
-  UserModel? _userProfile;
-  User? _firebaseUser;
-  bool _isInitializing = true;
-  bool _isLoading = false;
-  String? _errorMessage;
-
-  AppAuthProvider({
-    AuthService? authService,
-    StorageService? storageService,
-  }) : _authServiceOverride = authService,
-       _storageServiceOverride = storageService;
-
-  bool get isFirebaseReady => FirebaseBootstrap.isInitialized;
-  String? get firebaseSetupError => FirebaseBootstrap.errorMessage;
-
-  UserModel? get userProfile => _userProfile;
-  User? get firebaseUser => _firebaseUser;
-  String? get currentUserId => _firebaseUser?.uid ?? _userProfile?.uid;
-  String get displayName =>
-      _userProfile?.name ??
-      _firebaseUser?.displayName ??
-      _firebaseUser?.email?.split('@').first ??
-      'Coordinator';
-  bool get isAuthenticated => _firebaseUser != null;
-  bool get hasPasswordProvider {
-    final user = _firebaseUser;
-    if (user == null) return false;
-    if (user.providerData.isEmpty) return true;
-    return user.providerData.any(
-      (info) => info.providerId == EmailAuthProvider.PROVIDER_ID,
-    );
-  }
-  bool get isInitializing => _isInitializing;
-  bool get isLoading => _isLoading;
-  String? get errorMessage => _errorMessage;
-
-  AuthService get _service => _authService ??= (_authServiceOverride ?? AuthService());
-  StorageService get _storage =>
-      _storageService ??= (_storageServiceOverride ?? StorageService());
-
-  Future<void> initialize() async {
-    _isInitializing = true;
-    notifyListeners();
-
-    final ready = await FirebaseBootstrap.initialize();
-    if (!ready) {
-      _isInitializing = false;
-      _errorMessage = FirebaseBootstrap.errorMessage;
-      notifyListeners();
-      return;
-    }
-
-    _firebaseUser = _service.currentUser;
-    if (_firebaseUser != null) {
-      await _bindUserProfile(_firebaseUser!);
-    }
-
-    _authSub?.cancel();
-    _authSub = _service.authStateChanges.listen((user) async {
-      _firebaseUser = user;
-      if (user == null) {
-        _profileSub?.cancel();
-        _userProfile = null;
-        notifyListeners();
-      } else {
-        await _bindUserProfile(user);
-      }
-    });
-
-    _isInitializing = false;
-    notifyListeners();
+  UserModel? get userProfile => _profile;
+  UserRole? get role => _profile?.role;
+  String? get currentUserId => _session?.user.id;
+  String? get email => _session?.user.email;
+  String get displayName {
+    final name = _profile?.name;
+    return name != null && name.isNotEmpty
+        ? name
+        : email?.split('@').first ?? 'Coordinator';
   }
 
-  Future<void> _bindUserProfile(User user) async {
-    try {
-      _userProfile = await _service.ensureUserProfile(user);
-      _profileSub?.cancel();
-      _profileSub = _service.watchUserProfile(user.uid).listen((profile) {
-        if (profile != null) {
-          _userProfile = profile;
-          notifyListeners();
+  bool get isAuthenticated => _session?.isExpired == false;
+  bool get isInitializing => _initializing;
+  bool get isProfileLoading => _loadingProfile;
+  bool get isLoading => _loading;
+  bool get awaitingConfirmation => _awaitingConfirmation;
+  bool get recoveringPassword => _recoveringPassword;
+  String? get errorMessage => _error;
+  String? get profileError => _profileError;
+  bool get hasPasswordProvider => isAuthenticated;
+
+  Future<void> initialize() =>
+      _initialization ??= Future.microtask(_initialize);
+
+  Future<void> _initialize() async {
+    if (_disposed) return;
+    WidgetsBinding.instance.addObserver(this);
+    final auth = _service.auth;
+    _subscription = auth.onAuthStateChange.listen(
+      (state) {
+        if (state.event == AuthChangeEvent.passwordRecovery) {
+          _recoveringPassword = true;
         }
-      });
-    } catch (e) {
-      _errorMessage = ErrorHandler.getMessage(e);
+        unawaited(
+          _acceptSession(
+            auth.currentSession,
+            revalidate:
+                state.event == AuthChangeEvent.tokenRefreshed ||
+                state.event == AuthChangeEvent.userUpdated,
+          ),
+        );
+      },
+      onError: (Object error) {
+        _error = ErrorHandler.getMessage(error);
+        if (_service.auth.currentSession == null) {
+          unawaited(_acceptSession(null));
+        } else {
+          _emit();
+        }
+      },
+    );
+
+    try {
+      final cached = auth.currentSession;
+      if (cached?.isExpired ?? false) {
+        await auth.refreshSession();
+      }
+      await _acceptSession(auth.currentSession);
+    } catch (error) {
+      _error = ErrorHandler.getMessage(error);
+      await _acceptSession(null);
+    } finally {
+      _initializing = false;
+      _emit();
     }
-    notifyListeners();
+  }
+
+  Future<void> _acceptSession(
+    Session? session, {
+    bool revalidate = false,
+  }) async {
+    if (_disposed) return;
+    if (session?.isExpired ?? false) session = null;
+    final changed = _session?.user.id != session?.user.id;
+    _session = session;
+    if (changed || session == null) {
+      _generation++;
+      _profileRequest = null;
+      _profile = null;
+      _profileError = null;
+      _loadingProfile = false;
+      if (session == null) _recoveringPassword = false;
+    }
+    if (session != null && (_profile == null || revalidate)) {
+      await refreshProfile();
+    } else {
+      _emit();
+    }
+  }
+
+  Future<void> refreshProfile() {
+    final id = currentUserId;
+    if (id == null || _disposed) return Future.value();
+    return _profileRequest ??= _fetchProfile(id, _generation);
+  }
+
+  Future<void> _fetchProfile(String id, int generation) async {
+    _loadingProfile = true;
+    _profileError = null;
+    _emit();
+    try {
+      final profile = await _service.getProfile(id);
+      if (_generation == generation && !_disposed) _profile = profile;
+    } catch (error) {
+      if (_generation == generation && !_disposed) {
+        _profile = null;
+        _profileError = ErrorHandler.getMessage(error);
+      }
+    } finally {
+      if (_generation == generation && !_disposed) {
+        _loadingProfile = false;
+        _profileRequest = null;
+        _emit();
+      }
+    }
   }
 
   Future<bool> register({
     required String name,
     required String email,
     required String password,
-  }) async {
-    if (!isFirebaseReady) {
-      _errorMessage = FirebaseBootstrap.errorMessage;
-      notifyListeners();
-      return false;
-    }
-    _setLoading(true);
-    try {
-      _userProfile = await _service.register(
-        name: name,
-        email: email,
-        password: password,
+  }) => _run(() async {
+    _awaitingConfirmation = false;
+    final response = await _service.register(name, email, password);
+    if (response.user?.identities?.isEmpty ?? false) {
+      throw Exception(
+        'If you already have an account, sign in or reset your password.',
       );
-      _firebaseUser = _service.currentUser;
-      if (_firebaseUser != null) {
-        await _bindUserProfile(_firebaseUser!);
-      }
-      _errorMessage = null;
-      return true;
-    } catch (e) {
-      _errorMessage = ErrorHandler.getMessage(e);
-      return false;
-    } finally {
-      _setLoading(false);
     }
-  }
+    _awaitingConfirmation = response.session == null;
+    if (_awaitingConfirmation) return true;
+    await _acceptSession(response.session);
+    return true;
+  });
 
   Future<bool> login({
     required String email,
     required String password,
-  }) async {
-    if (!isFirebaseReady) {
-      _errorMessage = FirebaseBootstrap.errorMessage;
-      notifyListeners();
-      return false;
-    }
-    _setLoading(true);
+    bool rememberEmail = true,
+  }) => _run(() async {
+    final response = await _service.auth.signInWithPassword(
+      email: email,
+      password: password,
+    );
+    await _acceptSession(response.session);
     try {
-      _userProfile = await _service.login(email: email, password: password);
-      _firebaseUser = _service.currentUser;
-      if (_firebaseUser != null) {
-        await _bindUserProfile(_firebaseUser!);
+      final preferences = await SharedPreferences.getInstance();
+      if (rememberEmail) {
+        await preferences.setString(AppConstants.prefRememberedEmail, email);
+      } else {
+        await preferences.remove(AppConstants.prefRememberedEmail);
       }
-      _errorMessage = null;
-      return true;
-    } catch (e) {
-      _errorMessage = ErrorHandler.getMessage(e);
-      return false;
-    } finally {
-      _setLoading(false);
+    } catch (_) {
+      // Remembering an email is optional and does not affect sign-in.
+    }
+    return true;
+  });
+
+  Future<String?> getRememberedEmail() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      return preferences.getString(AppConstants.prefRememberedEmail);
+    } catch (_) {
+      return null;
     }
   }
 
-  Future<bool> signInWithGoogle() async {
-    if (!isFirebaseReady) {
-      _errorMessage = FirebaseBootstrap.errorMessage;
-      notifyListeners();
-      return false;
-    }
-    _setLoading(true);
-    try {
-      final profile = await _service.signInWithGoogle();
-      if (profile == null) {
-        _errorMessage = null;
-        return false;
-      }
-      _userProfile = profile;
-      _firebaseUser = _service.currentUser;
-      if (_firebaseUser != null) {
-        await _bindUserProfile(_firebaseUser!);
-      }
-      _errorMessage = null;
-      return true;
-    } catch (e) {
-      _errorMessage = ErrorHandler.getMessage(e);
-      return false;
-    } finally {
-      _setLoading(false);
-    }
-  }
-
-  Future<bool> sendPasswordReset(String email) async {
-    if (!isFirebaseReady) {
-      _errorMessage = FirebaseBootstrap.errorMessage;
-      notifyListeners();
-      return false;
-    }
-    _setLoading(true);
-    try {
-      await _service.sendPasswordResetEmail(email);
-      _errorMessage = null;
-      return true;
-    } catch (e) {
-      _errorMessage = ErrorHandler.getMessage(e);
-      return false;
-    } finally {
-      _setLoading(false);
-    }
-  }
+  Future<bool> sendPasswordReset(String email) => _run(() async {
+    await _service.auth.resetPasswordForEmail(
+      email,
+      redirectTo: _service.redirectUrl,
+    );
+    return true;
+  });
 
   Future<bool> updateProfile({
     required String name,
     String? email,
-    File? imageFile,
-  }) async {
-    final current = _userProfile;
-    if (current == null) return false;
-    _setLoading(true);
-    try {
-      String? photoUrl = current.photoUrl;
-      if (imageFile != null) {
-        photoUrl = await _storage.uploadUserProfileImage(
-          userId: current.uid,
-          file: imageFile,
-        );
-      }
-      _userProfile = await _service.updateProfile(
-        current: current,
-        name: name,
-        email: email,
-        photoUrl: photoUrl,
-      );
-      _errorMessage = null;
-      return true;
-    } catch (e) {
-      _errorMessage = ErrorHandler.getMessage(e);
-      return false;
-    } finally {
-      _setLoading(false);
+    XFile? imageFile,
+  }) => _run(() async {
+    final id = currentUserId;
+    if (id == null) return false;
+    final photo = imageFile == null
+        ? null
+        : await _storage.uploadUserProfileImage(userId: id, file: imageFile);
+    await _service.updateProfile(id, name, photo);
+    if (email != null && email != this.email) {
+      await _service.auth.updateUser(UserAttributes(email: email));
     }
-  }
+    await refreshProfile();
+    if (_profileError != null) throw Exception(_profileError);
+    return true;
+  });
 
   Future<bool> changePassword({
     required String currentPassword,
     required String newPassword,
-  }) async {
-    _setLoading(true);
-    try {
-      await _service.changePassword(
-        currentPassword: currentPassword,
-        newPassword: newPassword,
+  }) => _run(() async {
+    if (!_recoveringPassword) {
+      final currentEmail = email;
+      if (currentEmail == null) return false;
+      await _service.auth.signInWithPassword(
+        email: currentEmail,
+        password: currentPassword,
       );
-      _errorMessage = null;
-      return true;
-    } catch (e) {
-      _errorMessage = ErrorHandler.getMessage(e);
+    }
+    await _service.auth.updateUser(UserAttributes(password: newPassword));
+    _recoveringPassword = false;
+    return true;
+  });
+
+  Future<bool> logout() => _run(() async {
+    await _service.auth.signOut();
+    await _acceptSession(null);
+    return true;
+  });
+
+  Future<bool> _run(Future<bool> Function() action) async {
+    if (_loading) return false;
+    _loading = true;
+    _error = null;
+    _emit();
+    try {
+      return await action();
+    } catch (error) {
+      _error = ErrorHandler.getMessage(error);
       return false;
     } finally {
-      _setLoading(false);
+      _loading = false;
+      _emit();
     }
   }
 
-  Future<void> logout() async {
-    _setLoading(true);
-    try {
-      await _profileSub?.cancel();
-      await _service.logout();
-      _firebaseUser = null;
-      _userProfile = null;
-      _errorMessage = null;
-    } catch (e) {
-      _errorMessage = ErrorHandler.getMessage(e);
-    } finally {
-      _setLoading(false);
+  void _emit() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && isAuthenticated) {
+      unawaited(refreshProfile());
     }
-  }
-
-  Future<String?> getRememberedEmail() async {
-    if (!isFirebaseReady) return null;
-    return _service.getRememberedEmail();
-  }
-
-  void clearError() {
-    _errorMessage = null;
-    notifyListeners();
-  }
-
-  void _setLoading(bool value) {
-    _isLoading = value;
-    notifyListeners();
   }
 
   @override
   void dispose() {
-    _authSub?.cancel();
-    _profileSub?.cancel();
+    _disposed = true;
+    if (_subscription != null) WidgetsBinding.instance.removeObserver(this);
+    unawaited(_subscription?.cancel());
     super.dispose();
   }
 }

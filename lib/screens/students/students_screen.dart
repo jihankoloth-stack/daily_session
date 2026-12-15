@@ -1,3 +1,4 @@
+import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
@@ -91,10 +92,11 @@ class _StudentsScreenState extends State<StudentsScreen> {
           ),
         ],
       ),
-      body: SafeArea(
+      body: AppPageBody(
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TextField(
                 controller: _searchController,
@@ -114,14 +116,15 @@ class _StudentsScreenState extends State<StudentsScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   FilterChip(
                     label: Text('All (${provider.allStudents.length})'),
                     selected: !provider.activeOnly,
                     onSelected: (_) => provider.setActiveOnly(false),
                   ),
-                  const SizedBox(width: 8),
                   FilterChip(
                     label: Text('Active (${provider.activeStudents.length})'),
                     selected: provider.activeOnly,
@@ -157,6 +160,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                             : null,
                       )
                     : ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 86),
                         itemCount: students.length,
                         itemBuilder: (context, index) {
                           final student = students[index];

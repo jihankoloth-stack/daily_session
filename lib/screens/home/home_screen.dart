@@ -1,3 +1,5 @@
+import 'package:mini_project/widgets/stored_avatar.dart';
+import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
@@ -32,19 +34,21 @@ class HomeScreen extends StatelessWidget {
     final List<ScheduledActivityModel> dashboardActivities =
         morningActivities.isNotEmpty ? morningActivities : allTodayActivities;
 
-    final SessionModel? primaryEvening =
-        eveningSessions.isNotEmpty ? eveningSessions.first : null;
-    final List<ScheduledActivityModel> eveningActivities = primaryEvening != null
+    final SessionModel? primaryEvening = eveningSessions.isNotEmpty
+        ? eveningSessions.first
+        : null;
+    final List<ScheduledActivityModel> eveningActivities =
+        primaryEvening != null
         ? sessionProv
               .activitiesForSession(primaryEvening.id)
               .where((a) => !a.isBreak)
               .toList()
         : const [];
 
-    final completedTodayCount =
-        dashboardActivities.where((a) => a.isCompleted).length;
-    final pendingTodayCount =
-        dashboardActivities.length - completedTodayCount;
+    final completedTodayCount = dashboardActivities
+        .where((a) => a.isCompleted)
+        .length;
+    final pendingTodayCount = dashboardActivities.length - completedTodayCount;
 
     return Scaffold(
       appBar: AppBar(
@@ -86,14 +90,10 @@ class HomeScreen extends StatelessWidget {
                 Navigator.pushNamed(context, AppRoutes.profile);
               }
             },
-            icon: CircleAvatar(
+            icon: StoredAvatar(
               radius: 17,
               backgroundColor: Colors.white.withValues(alpha: 0.2),
-              backgroundImage:
-                  (auth.userProfile?.photoUrl != null &&
-                      auth.userProfile!.photoUrl!.isNotEmpty)
-                  ? NetworkImage(auth.userProfile!.photoUrl!)
-                  : null,
+              photoPath: auth.userProfile?.photoUrl,
               child:
                   (auth.userProfile?.photoUrl == null ||
                       auth.userProfile!.photoUrl!.isEmpty)
@@ -104,7 +104,7 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(width: 6),
         ],
       ),
-      body: SafeArea(
+      body: AppPageBody(
         child: RefreshIndicator(
           onRefresh: () async {
             final uid = auth.currentUserId;
@@ -113,230 +113,240 @@ class HomeScreen extends StatelessWidget {
             }
           },
           child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
             children: [
-              // Horizontal Category Chips
-              SizedBox(
-                height: 40,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: ActivityCategories.coreCategories.length,
-                  itemBuilder: (context, index) {
-                    final cat = ActivityCategories.coreCategories[index];
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: CategoryButton(
-                        title: cat.shortName,
-                        icon: cat.icon,
-                        onPressed: () =>
-                            Navigator.pushNamed(context, cat.routeName),
-                      ),
-                    );
-                  },
-                ),
+              Text(
+                'Today’s sessions',
+                style: Theme.of(context).textTheme.headlineSmall,
               ),
-              const SizedBox(height: 14),
-
-              // Morning Session Overview Header with Dynamic Date + See All
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+              const SizedBox(height: 4),
+              Text(todayDateText, style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
+                  for (final category in ActivityCategories.coreCategories)
+                    CategoryButton(
+                      title: category.shortName,
+                      icon: category.icon,
+                      onPressed: () =>
+                          Navigator.pushNamed(context, category.routeName),
                     ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppTheme.cardLightBlue),
-                    ),
-                    child: Text(
-                      todayDateText,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.deepNavy,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Text(
-                          morningSessions.isNotEmpty
-                              ? morningSessions.first.title
-                              : 'Morning Session',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 18,
-                            color: AppTheme.deepNavy,
-                          ),
-                        ),
-                        Text(
-                          dashboardActivities.isEmpty
-                              ? "Today's Morning Activities"
-                              : '$completedTodayCount done • $pendingTodayCount pending',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 11,
-                            color: Colors.black54,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () =>
-                        Navigator.pushNamed(context, AppRoutes.morningview),
-                    child: const Text('See all'),
-                  ),
                 ],
               ),
-              const SizedBox(height: 8),
-
-              // Today's Assigned Activities List
-              if (sessionProv.isLoading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 32),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (dashboardActivities.isEmpty)
-                Card(
-                  color: Colors.white,
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      children: [
-                        const Icon(
-                          Icons.wb_sunny_outlined,
-                          size: 34,
-                          color: AppTheme.primaryColor,
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'No activities scheduled for today yet',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.deepNavy,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Create a Morning Session and assign students to activities.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 12, color: Colors.black54),
-                        ),
-                        const SizedBox(height: 12),
-                        ElevatedButton.icon(
-                          onPressed: () => Navigator.pushNamed(
-                            context,
-                            AppRoutes.sessionBuilder,
-                            arguments: const SessionBuilderArgs(
-                              initialType: SessionType.morning,
+              const SizedBox(height: 20),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final morning = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Morning Session Overview Header with Dynamic Date + See All
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  morningSessions.isNotEmpty
+                                      ? morningSessions.first.title
+                                      : 'Morning Session',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 18,
+                                    color: AppTheme.deepNavy,
+                                  ),
+                                ),
+                                Text(
+                                  dashboardActivities.isEmpty
+                                      ? "Today's Morning Activities"
+                                      : '$completedTodayCount done • $pendingTodayCount pending',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 11,
+                                    color: Colors.black54,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          icon: const Icon(Icons.add),
-                          label: const Text('Schedule Morning Session'),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else
-                ...dashboardActivities.take(6).map((activity) {
-                  return StudentsCard(
-                    name: activity.studentsSummary,
-                    topic: activity.title,
-                    timeRange: DateTimeUtils.formatTimeRange(
-                      activity.startMinutes,
-                      activity.endMinutes,
-                    ),
-                    isCompleted: activity.isCompleted,
-                    onTap: () => Navigator.pushNamed(
-                      context,
-                      AppRoutes.sessionDetail,
-                      arguments: activity.sessionId,
-                    ),
-                    onToggleComplete: () => sessionProv.toggleActivityCompletion(
-                      activity: activity,
-                      isCompleted: !activity.isCompleted,
-                    ),
-                  );
-                }),
-
-              if (dashboardActivities.length > 6)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: () =>
-                        Navigator.pushNamed(context, AppRoutes.morningview),
-                    icon: const Icon(Icons.arrow_forward, size: 16),
-                    label: Text(
-                      'View all ${dashboardActivities.length} activities',
-                    ),
-                  ),
-                ),
-
-              const SizedBox(height: 12),
-
-              // Evening Session Overview Card (matches Figma dark navy header + white body)
-              _EveningSessionOverviewCard(
-                session: primaryEvening,
-                eveningActivities: eveningActivities,
-                onTap: () {
-                  if (primaryEvening != null) {
-                    Navigator.pushNamed(
-                      context,
-                      AppRoutes.sessionDetail,
-                      arguments: primaryEvening.id,
-                    );
-                  } else {
-                    Navigator.pushNamed(
-                      context,
-                      AppRoutes.sessionBuilder,
-                      arguments: const SessionBuilderArgs(
-                        initialType: SessionType.evening,
+                          TextButton(
+                            onPressed: () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.morningview,
+                            ),
+                            child: const Text('See all'),
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 8),
+
+                      // Today's Assigned Activities List
+                      if (sessionProv.isLoading)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 32),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (dashboardActivities.isEmpty)
+                        Card(
+                          color: Colors.white,
+                          child: Padding(
+                            padding: const EdgeInsets.all(18),
+                            child: Column(
+                              children: [
+                                const Icon(
+                                  Icons.wb_sunny_outlined,
+                                  size: 34,
+                                  color: AppTheme.primaryColor,
+                                ),
+                                const SizedBox(height: 8),
+                                const Text(
+                                  'No activities scheduled for today yet',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.deepNavy,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Create a Morning Session and assign students to activities.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black54,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                ElevatedButton.icon(
+                                  onPressed: () => Navigator.pushNamed(
+                                    context,
+                                    AppRoutes.sessionBuilder,
+                                    arguments: const SessionBuilderArgs(
+                                      initialType: SessionType.morning,
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.add),
+                                  label: const Text('Schedule Morning Session'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        ...dashboardActivities.take(6).map((activity) {
+                          return StudentsCard(
+                            name: activity.studentsSummary,
+                            topic: activity.title,
+                            timeRange: DateTimeUtils.formatTimeRange(
+                              activity.startMinutes,
+                              activity.endMinutes,
+                            ),
+                            isCompleted: activity.isCompleted,
+                            onTap: () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.sessionDetail,
+                              arguments: activity.sessionId,
+                            ),
+                            onToggleComplete: () =>
+                                sessionProv.toggleActivityCompletion(
+                                  activity: activity,
+                                  isCompleted: !activity.isCompleted,
+                                ),
+                          );
+                        }),
+
+                      if (dashboardActivities.length > 6)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.morningview,
+                            ),
+                            icon: const Icon(Icons.arrow_forward, size: 16),
+                            label: Text(
+                              'View all ${dashboardActivities.length} activities',
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                  final evening = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _EveningSessionOverviewCard(
+                        session: primaryEvening,
+                        eveningActivities: eveningActivities,
+                        onTap: () {
+                          if (primaryEvening != null) {
+                            Navigator.pushNamed(
+                              context,
+                              AppRoutes.sessionDetail,
+                              arguments: primaryEvening.id,
+                            );
+                          } else {
+                            Navigator.pushNamed(
+                              context,
+                              AppRoutes.sessionBuilder,
+                              arguments: const SessionBuilderArgs(
+                                initialType: SessionType.evening,
+                              ),
+                            );
+                          }
+                        },
+                      ),
+
+                      const SizedBox(height: 14),
+
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.sessionBuilder,
+                            ),
+                            icon: const Icon(Icons.add_task, size: 18),
+                            label: const Text('New Session'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              if (onSwitchTab != null) {
+                                onSwitchTab!(1);
+                              } else {
+                                Navigator.pushNamed(
+                                  context,
+                                  AppRoutes.students,
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.groups_outlined, size: 18),
+                            label: const Text('Students'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                  if (constraints.maxWidth < 800) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [morning, const SizedBox(height: 16), evening],
                     );
                   }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: morning),
+                      const SizedBox(width: 24),
+                      Expanded(flex: 2, child: evening),
+                    ],
+                  );
                 },
-              ),
-
-              const SizedBox(height: 14),
-
-              // Quick Navigation Bar
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => Navigator.pushNamed(
-                        context,
-                        AppRoutes.sessionBuilder,
-                      ),
-                      icon: const Icon(Icons.add_task, size: 18),
-                      label: const Text('New Session'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        if (onSwitchTab != null) {
-                          onSwitchTab!(1);
-                        } else {
-                          Navigator.pushNamed(context, AppRoutes.students);
-                        }
-                      },
-                      icon: const Icon(Icons.groups_outlined, size: 18),
-                      label: const Text('Students'),
-                    ),
-                  ),
-                ],
               ),
             ],
           ),
@@ -360,7 +370,8 @@ class _EveningSessionOverviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = session;
-    final isDone = s != null &&
+    final isDone =
+        s != null &&
         (s.status == SessionStatus.completed ||
             (s.totalActivities > 0 &&
                 s.completedActivities == s.totalActivities));
@@ -377,7 +388,7 @@ class _EveningSessionOverviewCard extends StatelessWidget {
     }
 
     return Card(
-      elevation: 3,
+      elevation: 0,
       color: Colors.white,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -479,8 +490,10 @@ class _EveningSessionOverviewCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    spacing: 14,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         s != null

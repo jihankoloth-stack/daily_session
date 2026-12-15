@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
@@ -6,9 +8,20 @@ import 'package:mini_project/providers/auth_provider.dart';
 import 'package:mini_project/providers/session_provider.dart';
 import 'package:mini_project/providers/student_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(
+    url: const String.fromEnvironment(
+      'SUPABASE_URL',
+      defaultValue: 'https://jsjsdsykpgnvhnguizsl.supabase.co',
+    ),
+    publishableKey: const String.fromEnvironment(
+      'SUPABASE_PUBLISHABLE_KEY',
+      defaultValue: 'sb_publishable_0z8lOCZTE7bOdTKPCW4pyw_o9vO-WmC',
+    ),
+  );
   runApp(const JKapp());
 }
 
@@ -19,7 +32,14 @@ class JKapp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AppAuthProvider()),
+        ChangeNotifierProvider(
+          lazy: false,
+          create: (_) {
+            final auth = AppAuthProvider();
+            unawaited(auth.initialize());
+            return auth;
+          },
+        ),
         ChangeNotifierProvider(create: (_) => StudentProvider()),
         ChangeNotifierProvider(create: (_) => SessionProvider()),
       ],

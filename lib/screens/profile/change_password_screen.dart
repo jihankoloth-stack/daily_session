@@ -1,3 +1,5 @@
+import 'package:mini_project/core/routes/app_routes.dart';
+import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
 import 'package:mini_project/providers/auth_provider.dart';
@@ -32,6 +34,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final auth = context.read<AppAuthProvider>();
+    final recovery = auth.recoveringPassword;
     final success = await auth.changePassword(
       currentPassword: _currentController.text,
       newPassword: _newController.text,
@@ -44,7 +47,15 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
           backgroundColor: AppTheme.completedGreenText,
         ),
       );
-      Navigator.pop(context);
+      if (recovery) {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          AppRoutes.bottomnavbar,
+          (_) => false,
+        );
+      } else {
+        Navigator.pop(context);
+      }
     } else if (auth.errorMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -61,81 +72,90 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Change Password')),
-      body: SafeArea(
+      body: AppPageBody(
+        maxWidth: 680,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextFormField(
-                  controller: _currentController,
-                  obscureText: _hideCurrent,
-                  validator: (v) =>
-                      (v ?? '').isEmpty ? 'Enter your current password' : null,
-                  decoration: InputDecoration(
-                    labelText: 'Current Password',
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    suffixIcon: IconButton(
-                      onPressed: () =>
-                          setState(() => _hideCurrent = !_hideCurrent),
-                      icon: Icon(
-                        _hideCurrent
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!auth.recoveringPassword) ...[
+                      TextFormField(
+                        controller: _currentController,
+                        obscureText: _hideCurrent,
+                        validator: (v) => (v ?? '').isEmpty
+                            ? 'Enter your current password'
+                            : null,
+                        decoration: InputDecoration(
+                          labelText: 'Current Password',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            onPressed: () =>
+                                setState(() => _hideCurrent = !_hideCurrent),
+                            icon: Icon(
+                              _hideCurrent
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    TextFormField(
+                      controller: _newController,
+                      obscureText: _hideNew,
+                      validator: (v) => (v ?? '').length < 6
+                          ? 'New password must be at least 6 characters'
+                          : null,
+                      decoration: InputDecoration(
+                        labelText: 'New Password',
+                        prefixIcon: const Icon(Icons.key_outlined),
+                        suffixIcon: IconButton(
+                          onPressed: () => setState(() => _hideNew = !_hideNew),
+                          icon: Icon(
+                            _hideNew
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _newController,
-                  obscureText: _hideNew,
-                  validator: (v) => (v ?? '').length < 6
-                      ? 'New password must be at least 6 characters'
-                      : null,
-                  decoration: InputDecoration(
-                    labelText: 'New Password',
-                    prefixIcon: const Icon(Icons.key_outlined),
-                    suffixIcon: IconButton(
-                      onPressed: () => setState(() => _hideNew = !_hideNew),
-                      icon: Icon(
-                        _hideNew
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _confirmController,
+                      obscureText: _hideConfirm,
+                      validator: (v) => v != _newController.text
+                          ? 'Passwords do not match'
+                          : null,
+                      decoration: InputDecoration(
+                        labelText: 'Confirm New Password',
+                        prefixIcon: const Icon(Icons.lock_reset_outlined),
+                        suffixIcon: IconButton(
+                          onPressed: () =>
+                              setState(() => _hideConfirm = !_hideConfirm),
+                          icon: Icon(
+                            _hideConfirm
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _confirmController,
-                  obscureText: _hideConfirm,
-                  validator: (v) => v != _newController.text
-                      ? 'Passwords do not match'
-                      : null,
-                  decoration: InputDecoration(
-                    labelText: 'Confirm New Password',
-                    prefixIcon: const Icon(Icons.lock_reset_outlined),
-                    suffixIcon: IconButton(
-                      onPressed: () =>
-                          setState(() => _hideConfirm = !_hideConfirm),
-                      icon: Icon(
-                        _hideConfirm
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                      ),
+                    const SizedBox(height: 28),
+                    CustomButton(
+                      buttontext: 'Update Password',
+                      isLoading: auth.isLoading,
+                      onPressed: _submit,
                     ),
-                  ),
+                  ],
                 ),
-                const SizedBox(height: 28),
-                CustomButton(
-                  buttontext: 'Update Password',
-                  isLoading: auth.isLoading,
-                  onPressed: _submit,
-                ),
-              ],
+              ),
             ),
           ),
         ),

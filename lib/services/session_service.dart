@@ -1,40 +1,38 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/utils/schedule_validator.dart';
 import 'package:mini_project/models/assignment_model.dart';
 import 'package:mini_project/models/completion_record_model.dart';
 import 'package:mini_project/models/scheduled_activity_model.dart';
 import 'package:mini_project/models/session_model.dart';
-import 'package:mini_project/services/firestore_service.dart';
+import 'package:mini_project/services/data_store.dart';
 
 class SessionService {
-  final FirestoreService _firestore;
+  final DataStore _store;
 
-  SessionService({FirestoreService? firestoreService})
-    : _firestore = firestoreService ?? FirestoreService();
+  SessionService({DataStore? dataStore}) : _store = dataStore ?? DataStore.shared;
 
-  CollectionReference<Map<String, dynamic>> get _sessionsRef =>
-      _firestore.collection(AppConstants.sessionsCollection);
+  Collection get _sessionsRef =>
+      _store.collection(AppConstants.sessionsCollection);
 
-  CollectionReference<Map<String, dynamic>> get _activitiesRef =>
-      _firestore.collection(AppConstants.activitiesCollection);
+  Collection get _activitiesRef =>
+      _store.collection(AppConstants.activitiesCollection);
 
-  CollectionReference<Map<String, dynamic>> get _assignmentsRef =>
-      _firestore.collection(AppConstants.assignmentsCollection);
+  Collection get _assignmentsRef =>
+      _store.collection(AppConstants.assignmentsCollection);
 
-  CollectionReference<Map<String, dynamic>> get _completionRef =>
-      _firestore.collection(AppConstants.completionRecordsCollection);
+  Collection get _completionRef =>
+      _store.collection(AppConstants.completionRecordsCollection);
 
-  String newSessionId() => _firestore.newId(AppConstants.sessionsCollection);
+  String newSessionId() => _store.newId(AppConstants.sessionsCollection);
 
-  String newActivityId() => _firestore.newId(AppConstants.activitiesCollection);
+  String newActivityId() => _store.newId(AppConstants.activitiesCollection);
 
   Stream<List<SessionModel>> watchSessions(String userId) {
     return _sessionsRef.where('userId', isEqualTo: userId).snapshots().map((
       snapshot,
     ) {
       final items = snapshot.docs
-          .map((doc) => SessionModel.fromMap(doc.data(), doc.id))
+          .map((doc) => SessionModel.fromMap(doc.data()!, doc.id))
           .toList();
       items.sort((a, b) {
         final dateCmp = b.dateKey.compareTo(a.dateKey);
@@ -50,7 +48,7 @@ class SessionService {
       snapshot,
     ) {
       final items = snapshot.docs
-          .map((doc) => ScheduledActivityModel.fromMap(doc.data(), doc.id))
+          .map((doc) => ScheduledActivityModel.fromMap(doc.data()!, doc.id))
           .toList();
       items.sort((a, b) {
         final dateCmp = a.dateKey.compareTo(b.dateKey);
@@ -73,7 +71,7 @@ class SessionService {
         .snapshots()
         .map((snapshot) {
           final items = snapshot.docs
-              .map((doc) => ScheduledActivityModel.fromMap(doc.data(), doc.id))
+              .map((doc) => ScheduledActivityModel.fromMap(doc.data()!, doc.id))
               .toList();
           items.sort((a, b) {
             final startCmp = a.startMinutes.compareTo(b.startMinutes);
@@ -93,7 +91,7 @@ class SessionService {
         .where('dateKey', isEqualTo: dateKey)
         .get();
     return snapshot.docs
-        .map((doc) => ScheduledActivityModel.fromMap(doc.data(), doc.id))
+        .map((doc) => ScheduledActivityModel.fromMap(doc.data()!, doc.id))
         .toList();
   }
 
@@ -105,7 +103,7 @@ class SessionService {
     required bool isEditing,
   }) async {
     final now = DateTime.now();
-    final operations = <void Function(WriteBatch)>[];
+    final operations = <void Function(DataBatch)>[];
 
     // If editing, clean up obsolete activities/assignments/completion records
     if (isEditing) {
@@ -241,13 +239,14 @@ class SessionService {
               createdAt: now,
             );
             operations.add(
-              (batch) => batch.set(
-                _assignmentsRef.doc(assignId),
-                assignment.toMap(),
-              ),
+              (batch) =>
+                  batch.set(_assignmentsRef.doc(assignId), assignment.toMap()),
             );
 
-            final compId = CompletionRecordModel.buildId(activity.id, studentId);
+            final compId = CompletionRecordModel.buildId(
+              activity.id,
+              studentId,
+            );
             final record = CompletionRecordModel(
               id: compId,
               userId: session.userId,
@@ -298,7 +297,7 @@ class SessionService {
       ),
     );
 
-    await _firestore.commitOperations(operations);
+    await _store.commitOperations(operations);
     return updatedSession;
   }
 
@@ -308,7 +307,7 @@ class SessionService {
     required String userId,
     required String sessionId,
   }) async {
-    final operations = <void Function(WriteBatch)>[
+    final operations = <void Function(DataBatch)>[
       (batch) => batch.delete(_sessionsRef.doc(sessionId)),
     ];
 
@@ -336,6 +335,6 @@ class SessionService {
       operations.add((batch) => batch.delete(doc.reference));
     }
 
-    await _firestore.commitOperations(operations);
+    await _store.commitOperations(operations);
   }
 }

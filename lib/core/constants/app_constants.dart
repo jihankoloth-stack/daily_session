@@ -7,8 +7,7 @@ class AppConstants {
   static const String appTagline = 'Learn . Share . Grow';
   static const String appVersion = '1.0.0';
 
-  // Firestore Collections
-  static const String usersCollection = 'users';
+  // Data record types
   static const String studentsCollection = 'students';
   static const String sessionsCollection = 'sessions';
   static const String activitiesCollection = 'activities';

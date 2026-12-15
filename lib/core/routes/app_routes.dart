@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/models/session_model.dart';
-import 'package:mini_project/providers/auth_provider.dart';
+import 'package:mini_project/widgets/route_access.dart';
 import 'package:mini_project/screens/auth/forgot_password_screen.dart';
 import 'package:mini_project/screens/auth/login_screen.dart';
 import 'package:mini_project/screens/auth/signup_screen.dart';
@@ -20,7 +20,6 @@ import 'package:mini_project/screens/schedule/session_builder_screen.dart';
 import 'package:mini_project/screens/schedule/session_detail_screen.dart';
 import 'package:mini_project/screens/students/student_detail_screen.dart';
 import 'package:mini_project/screens/students/students_screen.dart';
-import 'package:provider/provider.dart';
 
 class AppRoutes {
   AppRoutes._();
@@ -64,101 +63,99 @@ class AppRoutes {
 
     return MaterialPageRoute<dynamic>(
       settings: settings,
-      builder: (context) {
-        if (!_publicRoutes.contains(name)) {
-          final auth = context.read<AppAuthProvider>();
-          if (!auth.isAuthenticated) {
-            return const LoginScreen();
-          }
-        }
-
-        switch (name) {
-          case splash:
-            return const SplashScreen();
-          case login:
-            return const LoginScreen();
-          case signup:
-            return const SignupScreen();
-          case forgotPassword:
-            return const ForgotPasswordScreen();
-          case bottomnavbar:
-            final initialIndex = settings.arguments is int
-                ? settings.arguments as int
-                : 0;
-            return BottomNavbarScreen(initialIndex: initialIndex);
-          case home:
-            return const HomeScreen();
-          case students:
-            return const StudentsScreen();
-          case studentDetail:
-            final studentId = settings.arguments is String
-                ? settings.arguments as String
-                : '';
-            return StudentDetailScreen(studentId: studentId);
-          case schedule:
-            return const ScheduleScreen();
-          case sessionBuilder:
-            final arg = settings.arguments;
-            if (arg is SessionModel) {
-              return SessionBuilderScreen(existingSession: arg);
-            }
-            if (arg is SessionBuilderArgs) {
-              return SessionBuilderScreen(
-                existingSession: arg.existingSession,
-                initialType: arg.initialType,
-                initialDate: arg.initialDate,
+      builder: (context) => RouteAccess(
+        publicRoute: _publicRoutes.contains(name),
+        bindWorkspace: !_publicRoutes.contains(name),
+        splash: name == splash,
+        builder: (context) {
+          switch (name) {
+            case splash:
+              return const SplashScreen();
+            case login:
+              return const LoginScreen();
+            case signup:
+              return const SignupScreen();
+            case forgotPassword:
+              return const ForgotPasswordScreen();
+            case bottomnavbar:
+              final initialIndex = settings.arguments is int
+                  ? settings.arguments as int
+                  : 0;
+              return BottomNavbarScreen(initialIndex: initialIndex);
+            case home:
+              return const HomeScreen();
+            case students:
+              return const StudentsScreen();
+            case studentDetail:
+              final studentId = settings.arguments is String
+                  ? settings.arguments as String
+                  : '';
+              return StudentDetailScreen(studentId: studentId);
+            case schedule:
+              return const ScheduleScreen();
+            case sessionBuilder:
+              final arg = settings.arguments;
+              if (arg is SessionModel) {
+                return SessionBuilderScreen(existingSession: arg);
+              }
+              if (arg is SessionBuilderArgs) {
+                return SessionBuilderScreen(
+                  existingSession: arg.existingSession,
+                  initialType: arg.initialType,
+                  initialDate: arg.initialDate,
+                );
+              }
+              return const SessionBuilderScreen();
+            case sessionDetail:
+              final sessionId = settings.arguments is String
+                  ? settings.arguments as String
+                  : '';
+              return SessionDetailScreen(sessionId: sessionId);
+            case profile:
+              return const ProfileScreen();
+            case morningview:
+              return const MorningViewScreen();
+            case mydetails:
+              return const MyDetailsScreen();
+            case changePassword:
+              return const ChangePasswordScreen();
+            case help:
+              return const HelpSupportScreen();
+            case appabout:
+              return const AboutAppScreen();
+            case quote:
+              return const CategoryActivitiesScreen(
+                categoryId: ActivityCategories.morningQuote,
               );
-            }
-            return const SessionBuilderScreen();
-          case sessionDetail:
-            final sessionId = settings.arguments is String
-                ? settings.arguments as String
-                : '';
-            return SessionDetailScreen(sessionId: sessionId);
-          case profile:
-            return const ProfileScreen();
-          case morningview:
-            return const MorningViewScreen();
-          case mydetails:
-            return const MyDetailsScreen();
-          case changePassword:
-            return const ChangePasswordScreen();
-          case help:
-            return const HelpSupportScreen();
-          case appabout:
-            return const AboutAppScreen();
-          case quote:
-            return const CategoryActivitiesScreen(
-              categoryId: ActivityCategories.morningQuote,
-            );
-          case topic:
-            return const CategoryActivitiesScreen(
-              categoryId: ActivityCategories.topicPresentation,
-            );
-          case selfintro:
-            return const CategoryActivitiesScreen(
-              categoryId: ActivityCategories.selfIntroduction,
-            );
-          case wordoftheDay:
-            return const CategoryActivitiesScreen(
-              categoryId: ActivityCategories.wordOfTheDay,
-            );
-          case nationalnews:
-            return const CategoryActivitiesScreen(
-              categoryId: ActivityCategories.nationalNews,
-            );
-          case international:
-            return const CategoryActivitiesScreen(
-              categoryId: ActivityCategories.internationalNews,
-            );
-          case technews:
-            return const CategoryActivitiesScreen(
-              categoryId: ActivityCategories.technologyNews,
-            );
-          default:
-            return const SplashScreen();
-        }
-      },
+            case topic:
+              return const CategoryActivitiesScreen(
+                categoryId: ActivityCategories.topicPresentation,
+              );
+            case selfintro:
+              return const CategoryActivitiesScreen(
+                categoryId: ActivityCategories.selfIntroduction,
+              );
+            case wordoftheDay:
+              return const CategoryActivitiesScreen(
+                categoryId: ActivityCategories.wordOfTheDay,
+              );
+            case nationalnews:
+              return const CategoryActivitiesScreen(
+                categoryId: ActivityCategories.nationalNews,
+              );
+            case international:
+              return const CategoryActivitiesScreen(
+                categoryId: ActivityCategories.internationalNews,
+              );
+            case technews:
+              return const CategoryActivitiesScreen(
+                categoryId: ActivityCategories.technologyNews,
+              );
+            default:
+              return const SplashScreen();
+          }
+        },
+      ),
     );
   }
 }

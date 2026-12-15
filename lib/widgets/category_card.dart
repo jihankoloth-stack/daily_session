@@ -20,16 +20,12 @@ class CategoryStudentTile extends StatelessWidget {
     return Card(
       color: AppTheme.cardLightBlue,
       margin: const EdgeInsets.only(bottom: 8),
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         leading: CircleAvatar(
           backgroundColor: Colors.white.withValues(alpha: 0.7),
-          child: Icon(
-            Icons.person,
-            color: AppTheme.deepNavy,
-          ),
+          child: Icon(Icons.person, color: AppTheme.deepNavy),
         ),
         title: Text(
           name,
@@ -44,10 +40,7 @@ class CategoryStudentTile extends StatelessWidget {
                 subtitle!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.navyBlue,
-                ),
+                style: const TextStyle(fontSize: 12, color: AppTheme.navyBlue),
               )
             : null,
         trailing: InkWell(

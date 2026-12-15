@@ -1,46 +1,45 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/utils/date_time_utils.dart';
 import 'package:mini_project/models/student_model.dart';
-import 'package:mini_project/services/firestore_service.dart';
+import 'package:mini_project/services/data_store.dart';
 
 class StudentService {
-  final FirestoreService _firestore;
+  final DataStore _store;
 
-  StudentService({FirestoreService? firestoreService})
-    : _firestore = firestoreService ?? FirestoreService();
+  StudentService({DataStore? dataStore}) : _store = dataStore ?? DataStore.shared;
 
-  CollectionReference<Map<String, dynamic>> get _studentsRef =>
-      _firestore.collection(AppConstants.studentsCollection);
+  Collection get _studentsRef =>
+      _store.collection(AppConstants.studentsCollection);
 
-  CollectionReference<Map<String, dynamic>> get _activitiesRef =>
-      _firestore.collection(AppConstants.activitiesCollection);
+  Collection get _activitiesRef =>
+      _store.collection(AppConstants.activitiesCollection);
 
-  CollectionReference<Map<String, dynamic>> get _assignmentsRef =>
-      _firestore.collection(AppConstants.assignmentsCollection);
+  Collection get _assignmentsRef =>
+      _store.collection(AppConstants.assignmentsCollection);
 
-  CollectionReference<Map<String, dynamic>> get _completionRef =>
-      _firestore.collection(AppConstants.completionRecordsCollection);
+  Collection get _completionRef =>
+      _store.collection(AppConstants.completionRecordsCollection);
 
   Stream<List<StudentModel>> watchStudents(String userId) {
-    return _studentsRef
-        .where('userId', isEqualTo: userId)
-        .snapshots()
-        .map((snapshot) {
-          final items = snapshot.docs
-              .map((doc) => StudentModel.fromMap(doc.data(), doc.id))
-              .toList();
-          items.sort(
-            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-          );
-          return items;
-        });
+    return _studentsRef.where('userId', isEqualTo: userId).snapshots().map((
+      snapshot,
+    ) {
+      final items = snapshot.docs
+          .map((doc) => StudentModel.fromMap(doc.data()!, doc.id))
+          .toList();
+      items.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+      return items;
+    });
   }
 
   Future<List<StudentModel>> getStudents(String userId) async {
-    final snapshot = await _studentsRef.where('userId', isEqualTo: userId).get();
+    final snapshot = await _studentsRef
+        .where('userId', isEqualTo: userId)
+        .get();
     final items = snapshot.docs
-        .map((doc) => StudentModel.fromMap(doc.data(), doc.id))
+        .map((doc) => StudentModel.fromMap(doc.data()!, doc.id))
         .toList();
     items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return items;
@@ -68,7 +67,7 @@ class StudentService {
       throw Exception('A student named "$trimmedName" already exists.');
     }
 
-    final id = _firestore.newId(AppConstants.studentsCollection);
+    final id = _store.newId(AppConstants.studentsCollection);
     final now = DateTime.now();
     final student = StudentModel(
       id: id,
@@ -96,7 +95,9 @@ class StudentService {
         .where('userId', isEqualTo: student.userId)
         .where('nameLower', isEqualTo: trimmedName.toLowerCase())
         .get();
-    final hasOtherDuplicate = duplicateCheck.docs.any((d) => d.id != student.id);
+    final hasOtherDuplicate = duplicateCheck.docs.any(
+      (d) => d.id != student.id,
+    );
     if (hasOtherDuplicate) {
       throw Exception('Another student named "$trimmedName" already exists.');
     }
@@ -106,7 +107,7 @@ class StudentService {
       updatedAt: DateTime.now(),
     );
 
-    await _studentsRef.doc(updated.id).set(updated.toMap(), SetOptions(merge: true));
+    await _studentsRef.doc(updated.id).set(updated.toMap(), merge: true);
     return updated;
   }
 
@@ -121,7 +122,7 @@ class StudentService {
         .get();
     var count = 0;
     for (final doc in snap.docs) {
-      final data = doc.data();
+      final data = doc.data()!;
       final dateKey = (data['dateKey'] as String?) ?? '';
       final status = (data['status'] as String?) ?? 'pending';
       if (status != 'completed' && dateKey.compareTo(todayKey) >= 0) {
@@ -141,7 +142,7 @@ class StudentService {
     required String studentId,
   }) async {
     final todayKey = DateTimeUtils.todayDateKey();
-    final operations = <void Function(WriteBatch)>[];
+    final operations = <void Function(DataBatch)>[];
 
     operations.add((batch) => batch.delete(_studentsRef.doc(studentId)));
 
@@ -151,7 +152,7 @@ class StudentService {
         .get();
 
     for (final doc in activitiesSnap.docs) {
-      final data = doc.data();
+      final data = doc.data()!;
       final dateKey = (data['dateKey'] as String?) ?? '';
       final isCompleted = (data['isCompleted'] as bool?) ?? false;
       final isUpcomingOrTodayPending =
@@ -172,23 +173,19 @@ class StudentService {
           batch.update(doc.reference, {
             'studentIds': studentIds,
             'completedStudentIds': completedStudentIds,
-            'updatedAt': Timestamp.now(),
+            'updatedAt': DateTime.now().toIso8601String(),
           });
         });
 
         final sessionId = (data['sessionId'] as String?) ?? '';
         final assignId = '${sessionId}_${doc.id}_$studentId';
-        operations.add(
-          (batch) => batch.delete(_assignmentsRef.doc(assignId)),
-        );
+        operations.add((batch) => batch.delete(_assignmentsRef.doc(assignId)));
         final compId = '${doc.id}_$studentId';
-        operations.add(
-          (batch) => batch.delete(_completionRef.doc(compId)),
-        );
+        operations.add((batch) => batch.delete(_completionRef.doc(compId)));
       }
       // Historical or completed activities retain studentIds + studentNames snapshots!
     }
 
-    await _firestore.commitOperations(operations);
+    await _store.commitOperations(operations);
   }
 }

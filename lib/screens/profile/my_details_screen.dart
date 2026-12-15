@@ -1,4 +1,6 @@
-import 'dart:io';
+import 'package:mini_project/widgets/stored_avatar.dart';
+import 'package:mini_project/widgets/app_page_body.dart';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -19,7 +21,8 @@ class _MyDetailsScreenState extends State<MyDetailsScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _emailController;
-  File? _pickedImage;
+  XFile? _pickedImage;
+  Uint8List? _preview;
 
   @override
   void initState() {
@@ -27,7 +30,7 @@ class _MyDetailsScreenState extends State<MyDetailsScreen> {
     final auth = context.read<AppAuthProvider>();
     _nameController = TextEditingController(text: auth.displayName);
     _emailController = TextEditingController(
-      text: auth.userProfile?.email ?? auth.firebaseUser?.email ?? '',
+      text: auth.userProfile?.email ?? auth.email ?? '',
     );
   }
 
@@ -46,7 +49,12 @@ class _MyDetailsScreenState extends State<MyDetailsScreen> {
       maxWidth: 600,
     );
     if (picked != null && mounted) {
-      setState(() => _pickedImage = File(picked.path));
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _pickedImage = picked;
+        _preview = bytes;
+      });
     }
   }
 
@@ -93,107 +101,112 @@ class _MyDetailsScreenState extends State<MyDetailsScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('My Details')),
-      body: SafeArea(
+      body: AppPageBody(
+        maxWidth: 680,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              children: [
-                Stack(
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Form(
+                key: _formKey,
+                child: Column(
                   children: [
-                    CircleAvatar(
-                      radius: 56,
-                      backgroundColor: AppTheme.navyBlue,
-                      backgroundImage: _pickedImage != null
-                          ? FileImage(_pickedImage!)
-                          : (photoUrl != null && photoUrl.isNotEmpty)
-                          ? NetworkImage(photoUrl) as ImageProvider
-                          : null,
-                      child:
-                          (_pickedImage == null &&
-                              (photoUrl == null || photoUrl.isEmpty))
-                          ? const Icon(
-                              Icons.person,
-                              size: 52,
-                              color: Colors.white,
-                            )
-                          : null,
-                    ),
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: CircleAvatar(
-                        radius: 18,
-                        backgroundColor: AppTheme.primaryColor,
-                        child: IconButton(
-                          padding: EdgeInsets.zero,
-                          icon: const Icon(
-                            Icons.camera_alt,
-                            size: 18,
-                            color: Colors.white,
+                    Stack(
+                      children: [
+                        StoredAvatar(
+                          radius: 56,
+                          backgroundColor: AppTheme.navyBlue,
+                          photoPath: photoUrl,
+                          preview: _preview == null
+                              ? null
+                              : MemoryImage(_preview!),
+                          child:
+                              (_pickedImage == null &&
+                                  (photoUrl == null || photoUrl.isEmpty))
+                              ? const Icon(
+                                  Icons.person,
+                                  size: 52,
+                                  color: Colors.white,
+                                )
+                              : null,
+                        ),
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: CircleAvatar(
+                            radius: 18,
+                            backgroundColor: AppTheme.primaryColor,
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(
+                                Icons.camera_alt,
+                                size: 18,
+                                color: Colors.white,
+                              ),
+                              onPressed: _pickImage,
+                            ),
                           ),
-                          onPressed: _pickImage,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    TextFormField(
+                      controller: _nameController,
+                      textCapitalization: TextCapitalization.words,
+                      validator: (value) {
+                        if ((value?.trim() ?? '').length < 2) {
+                          return 'Name must be at least 2 characters';
+                        }
+                        return null;
+                      },
+                      decoration: const InputDecoration(
+                        labelText: 'Full Name',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      validator: (value) {
+                        final text = value?.trim() ?? '';
+                        if (text.isEmpty || !text.contains('@')) {
+                          return 'Enter a valid email address';
+                        }
+                        return null;
+                      },
+                      decoration: const InputDecoration(
+                        labelText: 'Email Address',
+                        prefixIcon: Icon(Icons.email_outlined),
+                        helperText:
+                            'Changing email sends a verification link to the new address.',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    if (profile != null)
+                      Card(
+                        color: AppTheme.cardSoftBlue,
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.calendar_today_outlined,
+                            color: AppTheme.navyBlue,
+                          ),
+                          title: const Text('Member Since'),
+                          subtitle: Text(
+                            DateTimeUtils.formatLongDate(profile.createdAt),
+                          ),
                         ),
                       ),
+                    const SizedBox(height: 28),
+                    CustomButton(
+                      buttontext: 'Save Changes',
+                      isLoading: auth.isLoading,
+                      onPressed: _save,
                     ),
                   ],
                 ),
-                const SizedBox(height: 24),
-                TextFormField(
-                  controller: _nameController,
-                  textCapitalization: TextCapitalization.words,
-                  validator: (value) {
-                    if ((value?.trim() ?? '').length < 2) {
-                      return 'Name must be at least 2 characters';
-                    }
-                    return null;
-                  },
-                  decoration: const InputDecoration(
-                    labelText: 'Full Name',
-                    prefixIcon: Icon(Icons.person_outline),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  validator: (value) {
-                    final text = value?.trim() ?? '';
-                    if (text.isEmpty || !text.contains('@')) {
-                      return 'Enter a valid email address';
-                    }
-                    return null;
-                  },
-                  decoration: const InputDecoration(
-                    labelText: 'Email Address',
-                    prefixIcon: Icon(Icons.email_outlined),
-                    helperText:
-                        'Changing email sends a verification link to the new address.',
-                  ),
-                ),
-                const SizedBox(height: 16),
-                if (profile != null)
-                  Card(
-                    color: AppTheme.cardSoftBlue,
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.calendar_today_outlined,
-                        color: AppTheme.navyBlue,
-                      ),
-                      title: const Text('Member Since'),
-                      subtitle: Text(
-                        DateTimeUtils.formatLongDate(profile.createdAt),
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 28),
-                CustomButton(
-                  buttontext: 'Save Changes',
-                  isLoading: auth.isLoading,
-                  onPressed: _save,
-                ),
-              ],
+              ),
             ),
           ),
         ),

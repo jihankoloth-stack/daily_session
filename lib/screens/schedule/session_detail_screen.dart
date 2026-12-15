@@ -1,3 +1,4 @@
+import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
@@ -32,9 +33,9 @@ class SessionDetailScreen extends StatelessWidget {
     if (!context.mounted) return;
     if (ok) {
       Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('"${session.title}" deleted.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('"${session.title}" deleted.')));
     } else if (prov.errorMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -105,7 +106,7 @@ class SessionDetailScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: SafeArea(
+      body: AppPageBody(
         child: ListView(
           padding: const EdgeInsets.all(14),
           children: [
@@ -183,7 +184,10 @@ class SessionDetailScreen extends StatelessWidget {
                     const SizedBox(height: 8),
                     Text(
                       session.description,
-                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
                     ),
                   ],
                 ],

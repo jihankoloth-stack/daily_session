@@ -1,3 +1,4 @@
+import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
@@ -62,6 +63,7 @@ class _CategoryActivitiesScreenState extends State<CategoryActivitiesScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -142,8 +144,8 @@ class _CategoryActivitiesScreenState extends State<CategoryActivitiesScreen> {
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
-                      initialValue: [5, 10, 15, 20, 30, 45, 60]
-                              .contains(durationMinutes)
+                      initialValue:
+                          [5, 10, 15, 20, 30, 45, 60].contains(durationMinutes)
                           ? durationMinutes
                           : 15,
                       decoration: const InputDecoration(
@@ -356,7 +358,7 @@ class _CategoryActivitiesScreenState extends State<CategoryActivitiesScreen> {
           ),
         ],
       ),
-      body: SafeArea(
+      body: AppPageBody(
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -460,10 +462,7 @@ class _CategoryActivitiesScreenState extends State<CategoryActivitiesScreen> {
                                   style: const TextStyle(fontSize: 12),
                                 ),
                                 onDeleted: () => _deleteActivity(act),
-                                deleteIcon: const Icon(
-                                  Icons.close,
-                                  size: 16,
-                                ),
+                                deleteIcon: const Icon(Icons.close, size: 16),
                                 avatar: GestureDetector(
                                   onTap: () =>
                                       _openActivityDialog(editing: act),

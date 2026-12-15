@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/utils/date_time_utils.dart';
 import 'package:mini_project/models/assignment_model.dart';
@@ -6,25 +5,24 @@ import 'package:mini_project/models/completion_record_model.dart';
 import 'package:mini_project/models/scheduled_activity_model.dart';
 import 'package:mini_project/models/session_model.dart';
 import 'package:mini_project/models/student_model.dart';
-import 'package:mini_project/services/firestore_service.dart';
+import 'package:mini_project/services/data_store.dart';
 
 class ActivityService {
-  final FirestoreService _firestore;
+  final DataStore _store;
 
-  ActivityService({FirestoreService? firestoreService})
-    : _firestore = firestoreService ?? FirestoreService();
+  ActivityService({DataStore? dataStore}) : _store = dataStore ?? DataStore.shared;
 
-  CollectionReference<Map<String, dynamic>> get _sessionsRef =>
-      _firestore.collection(AppConstants.sessionsCollection);
+  Collection get _sessionsRef =>
+      _store.collection(AppConstants.sessionsCollection);
 
-  CollectionReference<Map<String, dynamic>> get _activitiesRef =>
-      _firestore.collection(AppConstants.activitiesCollection);
+  Collection get _activitiesRef =>
+      _store.collection(AppConstants.activitiesCollection);
 
-  CollectionReference<Map<String, dynamic>> get _assignmentsRef =>
-      _firestore.collection(AppConstants.assignmentsCollection);
+  Collection get _assignmentsRef =>
+      _store.collection(AppConstants.assignmentsCollection);
 
-  CollectionReference<Map<String, dynamic>> get _completionRef =>
-      _firestore.collection(AppConstants.completionRecordsCollection);
+  Collection get _completionRef =>
+      _store.collection(AppConstants.completionRecordsCollection);
 
   Stream<List<ScheduledActivityModel>> watchCategoryActivities(
     String userId,
@@ -36,7 +34,7 @@ class ActivityService {
         .snapshots()
         .map((snapshot) {
           final items = snapshot.docs
-              .map((doc) => ScheduledActivityModel.fromMap(doc.data(), doc.id))
+              .map((doc) => ScheduledActivityModel.fromMap(doc.data()!, doc.id))
               .toList();
           items.sort((a, b) {
             final dateCmp = b.dateKey.compareTo(a.dateKey);
@@ -62,15 +60,16 @@ class ActivityService {
       updatedCompletedIds.remove(studentId);
     }
 
-    final allStudentsDone = activity.studentIds.isNotEmpty &&
+    final allStudentsDone =
+        activity.studentIds.isNotEmpty &&
         updatedCompletedIds.length >= activity.studentIds.length;
 
-    final operations = <void Function(WriteBatch)>[
+    final operations = <void Function(DataBatch)>[
       (batch) => batch.update(_activitiesRef.doc(activity.id), {
         'completedStudentIds': updatedCompletedIds.toList(),
         'isCompleted': allStudentsDone,
-        'completedAt': allStudentsDone ? Timestamp.fromDate(now) : null,
-        'updatedAt': Timestamp.fromDate(now),
+        'completedAt': allStudentsDone ? now.toIso8601String() : null,
+        'updatedAt': now.toIso8601String(),
       }),
     ];
 
@@ -80,26 +79,22 @@ class ActivityService {
       studentId,
     );
     operations.add(
-      (batch) => batch.set(
-        _assignmentsRef.doc(assignId),
-        {
-          'id': assignId,
-          'userId': activity.userId,
-          'sessionId': activity.sessionId,
-          'activityId': activity.id,
-          'studentId': studentId,
-          'studentName': activity.studentNames[studentId] ?? 'Student',
-          'categoryId': activity.categoryId,
-          'activityTitle': activity.title,
-          'dateKey': activity.dateKey,
-          'startMinutes': activity.startMinutes,
-          'endMinutes': activity.endMinutes,
-          'status': isCompleted ? 'completed' : 'pending',
-          'completedAt': isCompleted ? Timestamp.fromDate(now) : null,
-          'createdAt': Timestamp.fromDate(now),
-        },
-        SetOptions(merge: true),
-      ),
+      (batch) => batch.set(_assignmentsRef.doc(assignId), {
+        'id': assignId,
+        'userId': activity.userId,
+        'sessionId': activity.sessionId,
+        'activityId': activity.id,
+        'studentId': studentId,
+        'studentName': activity.studentNames[studentId] ?? 'Student',
+        'categoryId': activity.categoryId,
+        'activityTitle': activity.title,
+        'dateKey': activity.dateKey,
+        'startMinutes': activity.startMinutes,
+        'endMinutes': activity.endMinutes,
+        'status': isCompleted ? 'completed' : 'pending',
+        'completedAt': isCompleted ? now.toIso8601String() : null,
+        'createdAt': now.toIso8601String(),
+      }, merge: true),
     );
 
     final compId = CompletionRecordModel.buildId(activity.id, studentId);
@@ -124,7 +119,7 @@ class ActivityService {
       ),
     );
 
-    await _firestore.commitOperations(operations);
+    await _store.commitOperations(operations);
     await _recalculateSessionCompletion(activity.userId, activity.sessionId);
   }
 
@@ -138,12 +133,12 @@ class ActivityService {
         ? List<String>.from(activity.studentIds)
         : <String>[];
 
-    final operations = <void Function(WriteBatch)>[
+    final operations = <void Function(DataBatch)>[
       (batch) => batch.update(_activitiesRef.doc(activity.id), {
         'completedStudentIds': completedIds,
         'isCompleted': isCompleted,
-        'completedAt': isCompleted ? Timestamp.fromDate(now) : null,
-        'updatedAt': Timestamp.fromDate(now),
+        'completedAt': isCompleted ? now.toIso8601String() : null,
+        'updatedAt': now.toIso8601String(),
       }),
     ];
 
@@ -177,14 +172,10 @@ class ActivityService {
           studentId,
         );
         operations.add(
-          (batch) => batch.set(
-            _assignmentsRef.doc(assignId),
-            {
-              'status': isCompleted ? 'completed' : 'pending',
-              'completedAt': isCompleted ? Timestamp.fromDate(now) : null,
-            },
-            SetOptions(merge: true),
-          ),
+          (batch) => batch.set(_assignmentsRef.doc(assignId), {
+            'status': isCompleted ? 'completed' : 'pending',
+            'completedAt': isCompleted ? now.toIso8601String() : null,
+          }, merge: true),
         );
         final compId = CompletionRecordModel.buildId(activity.id, studentId);
         operations.add(
@@ -210,7 +201,7 @@ class ActivityService {
       }
     }
 
-    await _firestore.commitOperations(operations);
+    await _store.commitOperations(operations);
     await _recalculateSessionCompletion(activity.userId, activity.sessionId);
   }
 
@@ -245,7 +236,7 @@ class ActivityService {
         updatedAt: now,
       );
     } else {
-      final sessionId = _firestore.newId(AppConstants.sessionsCollection);
+      final sessionId = _store.newId(AppConstants.sessionsCollection);
       session = SessionModel(
         id: sessionId,
         userId: userId,
@@ -265,7 +256,7 @@ class ActivityService {
       );
     }
 
-    final activityId = _firestore.newId(AppConstants.activitiesCollection);
+    final activityId = _store.newId(AppConstants.activitiesCollection);
     final studentIds = students.map((s) => s.id).toList();
     final studentNames = {for (final s in students) s.id: s.name};
 
@@ -293,7 +284,7 @@ class ActivityService {
       updatedAt: now,
     );
 
-    final operations = <void Function(WriteBatch)>[
+    final operations = <void Function(DataBatch)>[
       (batch) => batch.set(_sessionsRef.doc(session.id), session.toMap()),
       (batch) => batch.set(_activitiesRef.doc(activity.id), activity.toMap()),
     ];
@@ -346,7 +337,7 @@ class ActivityService {
       );
     }
 
-    await _firestore.commitOperations(operations);
+    await _store.commitOperations(operations);
   }
 
   /// Updates an activity's title, notes, time, or assigned students.
@@ -381,7 +372,7 @@ class ActivityService {
       updatedAt: now,
     );
 
-    final operations = <void Function(WriteBatch)>[
+    final operations = <void Function(DataBatch)>[
       (batch) => batch.set(_activitiesRef.doc(updated.id), updated.toMap()),
     ];
 
@@ -452,13 +443,13 @@ class ActivityService {
       );
     }
 
-    await _firestore.commitOperations(operations);
+    await _store.commitOperations(operations);
     await _recalculateSessionCompletion(activity.userId, activity.sessionId);
   }
 
   /// Deletes a single activity and its related assignments/completion records.
   Future<void> deleteActivity(ScheduledActivityModel activity) async {
-    final operations = <void Function(WriteBatch)>[
+    final operations = <void Function(DataBatch)>[
       (batch) => batch.delete(_activitiesRef.doc(activity.id)),
     ];
 
@@ -478,7 +469,7 @@ class ActivityService {
       operations.add((batch) => batch.delete(doc.reference));
     }
 
-    await _firestore.commitOperations(operations);
+    await _store.commitOperations(operations);
     await _recalculateSessionCompletion(activity.userId, activity.sessionId);
   }
 
@@ -498,7 +489,7 @@ class ActivityService {
     var total = 0;
     var completed = 0;
     for (final doc in activitiesSnap.docs) {
-      final data = doc.data();
+      final data = doc.data()!;
       final isBreak = (data['isBreak'] as bool?) ?? false;
       if (isBreak) continue;
       total++;
@@ -525,7 +516,7 @@ class ActivityService {
       'totalActivities': total,
       'completedActivities': completed,
       'status': nextStatus.value,
-      'updatedAt': Timestamp.now(),
+      'updatedAt': DateTime.now().toIso8601String(),
     });
   }
 }

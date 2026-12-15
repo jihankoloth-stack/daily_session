@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 class CompletionRecordModel {
   final String id;
   final String userId;
@@ -66,22 +64,18 @@ class CompletionRecordModel {
       'studentName': studentName,
       'dateKey': dateKey,
       'status': status,
-      'completedAt': completedAt != null
-          ? Timestamp.fromDate(completedAt!)
-          : null,
-      'updatedAt': Timestamp.fromDate(updatedAt),
+      'completedAt': completedAt?.toIso8601String(),
+      'updatedAt': updatedAt.toIso8601String(),
     };
   }
 
   static DateTime _parseDate(dynamic value) {
-    if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
     return DateTime.now();
   }
 
   static DateTime? _parseOptionalDate(dynamic value) {
     if (value == null) return null;
-    if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
     return null;
   }

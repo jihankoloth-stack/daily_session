@@ -20,10 +20,9 @@ class MorningActivityCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      elevation: 2,
       color: AppTheme.cardLightBlue,
       margin: const EdgeInsets.only(bottom: 8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
         leading: CircleAvatar(
           backgroundColor: Colors.white,

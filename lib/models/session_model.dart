@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/utils/date_time_utils.dart';
 
@@ -39,8 +38,9 @@ class SessionModel {
     required this.updatedAt,
   });
 
-  double get completionRatio =>
-      totalActivities == 0 ? 0.0 : (completedActivities / totalActivities).clamp(0.0, 1.0);
+  double get completionRatio => totalActivities == 0
+      ? 0.0
+      : (completedActivities / totalActivities).clamp(0.0, 1.0);
 
   int get completionPercentage => (completionRatio * 100).round();
 
@@ -75,7 +75,7 @@ class SessionModel {
       'title': title,
       'sessionType': sessionType.value,
       'dateKey': dateKey,
-      'date': Timestamp.fromDate(DateTime(date.year, date.month, date.day)),
+      'date': DateTime(date.year, date.month, date.day).toIso8601String(),
       'startMinutes': startMinutes,
       'endMinutes': endMinutes,
       'description': description,
@@ -84,8 +84,8 @@ class SessionModel {
       'schedulingMode': schedulingMode.value,
       'totalActivities': totalActivities,
       'completedActivities': completedActivities,
-      'createdAt': Timestamp.fromDate(createdAt),
-      'updatedAt': Timestamp.fromDate(updatedAt),
+      'createdAt': createdAt.toIso8601String(),
+      'updatedAt': updatedAt.toIso8601String(),
     };
   }
 
@@ -125,7 +125,6 @@ class SessionModel {
   }
 
   static DateTime _parseDate(dynamic value, String fallbackDateKey) {
-    if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
     if (value is String) {
       return DateTime.tryParse(value) ??

@@ -1,4 +1,5 @@
-import 'dart:io';
+import 'package:mini_project/widgets/stored_avatar.dart';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -14,6 +15,7 @@ Future<void> showStudentFormSheet({
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    showDragHandle: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -37,7 +39,8 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
   late final TextEditingController _emailController;
   late final TextEditingController _phoneController;
   late bool _isActive;
-  File? _pickedImage;
+  XFile? _pickedImage;
+  Uint8List? _preview;
   bool _clearPhoto = false;
 
   bool get _isEditing => widget.existing != null;
@@ -71,8 +74,11 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
       maxWidth: 512,
     );
     if (file != null && mounted) {
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
       setState(() {
-        _pickedImage = File(file.path);
+        _pickedImage = file;
+        _preview = bytes;
         _clearPhoto = false;
       });
     }
@@ -162,14 +168,11 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
               Center(
                 child: Stack(
                   children: [
-                    CircleAvatar(
+                    StoredAvatar(
                       radius: 40,
                       backgroundColor: AppTheme.cardLightBlue,
-                      backgroundImage: _pickedImage != null
-                          ? FileImage(_pickedImage!)
-                          : (existingPhoto != null && existingPhoto.isNotEmpty)
-                          ? NetworkImage(existingPhoto) as ImageProvider
-                          : null,
+                      photoPath: _clearPhoto ? null : existingPhoto,
+                      preview: _preview == null ? null : MemoryImage(_preview!),
                       child:
                           (_pickedImage == null &&
                               (existingPhoto == null || existingPhoto.isEmpty))
@@ -206,6 +209,7 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
                   onPressed: () {
                     setState(() {
                       _pickedImage = null;
+                      _preview = null;
                       _clearPhoto = true;
                     });
                   },
@@ -233,7 +237,8 @@ class _StudentFormSheetState extends State<_StudentFormSheet> {
                 keyboardType: TextInputType.emailAddress,
                 validator: (value) {
                   final text = value?.trim() ?? '';
-                  if (text.isNotEmpty && (!text.contains('@') || !text.contains('.'))) {
+                  if (text.isNotEmpty &&
+                      (!text.contains('@') || !text.contains('.'))) {
                     return 'Enter a valid email address';
                   }
                   return null;

@@ -1,3 +1,4 @@
+import 'package:mini_project/widgets/stored_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
 import 'package:mini_project/models/student_model.dart';
@@ -27,23 +28,17 @@ class AddStudentCard extends StatelessWidget {
     }
 
     return Card(
-      color: AppTheme.cardSoftBlue,
-      elevation: 2,
+      color: AppTheme.cardColor,
       margin: const EdgeInsets.only(bottom: 8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
         onTap: onTap,
-        leading: CircleAvatar(
+        leading: StoredAvatar(
           backgroundColor: AppTheme.cardLightBlue,
-          backgroundImage:
-              (student.photoUrl != null && student.photoUrl!.isNotEmpty)
-                  ? NetworkImage(student.photoUrl!)
-                  : null,
+          photoPath: student.photoUrl,
           child: (student.photoUrl == null || student.photoUrl!.isEmpty)
               ? Text(
-                  student.name.isNotEmpty
-                      ? student.name[0].toUpperCase()
-                      : 'S',
+                  student.name.isNotEmpty ? student.name[0].toUpperCase() : 'S',
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     color: AppTheme.navyBlue,
@@ -91,7 +86,7 @@ class AddStudentCard extends StatelessWidget {
                 subtitleParts.join(' • '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: Colors.black54),
+                style: const TextStyle(fontSize: 12, color: AppTheme.mutedText),
               )
             : null,
         trailing: Row(

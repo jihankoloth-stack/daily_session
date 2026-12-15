@@ -22,18 +22,14 @@ class StudentsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      elevation: 2,
-      color: AppTheme.cardSoftBlue,
+      color: AppTheme.cardColor,
       margin: const EdgeInsets.only(bottom: 8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
         onTap: onTap,
         leading: CircleAvatar(
           backgroundColor: AppTheme.cardLightBlue,
-          child: const Icon(
-            Icons.person,
-            color: AppTheme.deepNavy,
-          ),
+          child: const Icon(Icons.person, color: AppTheme.deepNavy),
         ),
         title: Text(
           name,
@@ -58,7 +54,10 @@ class StudentsCard extends StatelessWidget {
         trailing: InkWell(
           onTap: onToggleComplete,
           borderRadius: BorderRadius.circular(14),
-          child: Container(
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
               color: isCompleted

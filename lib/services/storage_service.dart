@@ -1,29 +1,32 @@
-import 'dart:io';
-
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class StorageService {
-  final FirebaseStorage _storage;
-
-  StorageService({FirebaseStorage? storage})
-    : _storage = storage ?? FirebaseStorage.instance;
+  static const bucket = 'daily-session-photos';
 
   Future<String> uploadUserProfileImage({
     required String userId,
-    required File file,
-  }) async {
-    final ref = _storage.ref().child('users/$userId/avatar.jpg');
-    await ref.putFile(file, SettableMetadata(contentType: 'image/jpeg'));
-    return ref.getDownloadURL();
-  }
+    required XFile file,
+  }) => _upload(userId, 'profile', file);
 
   Future<String> uploadStudentProfileImage({
     required String userId,
     required String studentId,
-    required File file,
-  }) async {
-    final ref = _storage.ref().child('students/$userId/$studentId.jpg');
-    await ref.putFile(file, SettableMetadata(contentType: 'image/jpeg'));
-    return ref.getDownloadURL();
+    required XFile file,
+  }) => _upload(userId, 'students/$studentId', file);
+
+  Future<String> _upload(String userId, String name, XFile file) async {
+    final path = '$userId/$name/${DateTime.now().microsecondsSinceEpoch}';
+    await Supabase.instance.client.storage
+        .from(bucket)
+        .uploadBinary(
+          path,
+          await file.readAsBytes(),
+          fileOptions: FileOptions(contentType: file.mimeType ?? 'image/jpeg'),
+        );
+    return path;
   }
+
+  Future<String> signedPhotoUrl(String path) =>
+      Supabase.instance.client.storage.from(bucket).createSignedUrl(path, 3600);
 }

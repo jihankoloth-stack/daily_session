@@ -5,17 +5,12 @@ class CustomAppbar extends StatelessWidget implements PreferredSizeWidget {
   final String title;
   final List<Widget>? actions;
 
-  const CustomAppbar({
-    super.key,
-    required this.title,
-    this.actions,
-  });
+  const CustomAppbar({super.key, required this.title, this.actions});
 
   @override
   Widget build(BuildContext context) {
     return AppBar(
       title: Text(title),
-      centerTitle: true,
       backgroundColor: AppTheme.navyBlue,
       foregroundColor: Colors.white,
       actions: actions,
@@ -23,5 +18,5 @@ class CustomAppbar extends StatelessWidget implements PreferredSizeWidget {
   }
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+  Size get preferredSize => const Size.fromHeight(64);
 }

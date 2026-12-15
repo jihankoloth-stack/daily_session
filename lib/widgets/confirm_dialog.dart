@@ -11,10 +11,14 @@ Future<bool> showConfirmDialog({
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text(
-        title,
-        style: const TextStyle(fontWeight: FontWeight.bold),
+      scrollable: true,
+      icon: Icon(
+        confirmColor == AppTheme.errorRed
+            ? Icons.warning_amber_rounded
+            : Icons.help_outline_rounded,
+        color: confirmColor,
       ),
+      title: Text(title),
       content: Text(message),
       actions: [
         TextButton(

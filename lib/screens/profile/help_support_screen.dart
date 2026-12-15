@@ -1,3 +1,4 @@
+import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
 
@@ -25,72 +26,81 @@ class HelpSupportScreen extends StatelessWidget {
       ),
       (
         'How do I track session completion?',
-        'Open any session or category screen and tap Mark Done on an activity or individual student to save completion progress to Firestore.',
+        'Open any session or category screen and tap Mark Done on an activity or individual student to save completion progress to Supabase.',
       ),
     ];
 
     return Scaffold(
       appBar: AppBar(title: const Text('Help & Support')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppTheme.cardLightBlue,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.support_agent, size: 32, color: AppTheme.navyBlue),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Coordinator Guide & FAQs',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: AppTheme.deepNavy,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'Quick answers for managing daily sessions, students, and schedules.',
-                        style: TextStyle(fontSize: 12, color: AppTheme.navyBlue),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          ...items.map(
-            (faq) => Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ExpansionTile(
-                title: Text(
-                  faq.$1,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.deepNavy,
-                    fontSize: 14,
-                  ),
-                ),
-                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      body: AppPageBody(
+        maxWidth: 720,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppTheme.cardLightBlue,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Row(
                 children: [
-                  Text(
-                    faq.$2,
-                    style: const TextStyle(fontSize: 13, color: Colors.black87),
+                  Icon(Icons.support_agent, size: 32, color: AppTheme.navyBlue),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Coordinator Guide & FAQs',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: AppTheme.deepNavy,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Quick answers for managing daily sessions, students, and schedules.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.navyBlue,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: 14),
+            ...items.map(
+              (faq) => Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: ExpansionTile(
+                  title: Text(
+                    faq.$1,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.deepNavy,
+                      fontSize: 14,
+                    ),
+                  ),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                  children: [
+                    Text(
+                      faq.$2,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

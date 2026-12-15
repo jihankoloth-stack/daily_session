@@ -15,14 +15,13 @@ class CategoryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ElevatedButton(
+    return OutlinedButton(
       onPressed: onPressed,
-      style: ElevatedButton.styleFrom(
-        backgroundColor: AppTheme.cardLightBlue,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: AppTheme.cardColor,
         foregroundColor: AppTheme.deepNavy,
-        elevation: 0,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -31,9 +30,11 @@ class CategoryButton extends StatelessWidget {
             Icon(icon, size: 16, color: AppTheme.deepNavy),
             const SizedBox(width: 6),
           ],
-          Text(
-            title,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          Flexible(
+            child: Text(
+              title,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+            ),
           ),
         ],
       ),
