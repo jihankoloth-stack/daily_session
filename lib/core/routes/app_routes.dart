@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/models/session_model.dart';
+import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/widgets/route_access.dart';
 import 'package:mini_project/screens/auth/forgot_password_screen.dart';
 import 'package:mini_project/screens/auth/login_screen.dart';
 import 'package:mini_project/screens/auth/signup_screen.dart';
 import 'package:mini_project/screens/auth/splash_screen.dart';
 import 'package:mini_project/screens/categories/category_activities_screen.dart';
-import 'package:mini_project/screens/home/bottom_navbar_screen.dart';
+import 'package:mini_project/screens/morning/morning_workspace.dart';
+import 'package:mini_project/providers/auth_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:mini_project/screens/home/home_screen.dart';
 import 'package:mini_project/screens/home/morning_view_screen.dart';
 import 'package:mini_project/screens/profile/about_app_screen.dart';
@@ -58,6 +61,15 @@ class AppRoutes {
     forgotPassword,
   };
 
+  static const _sharedRoutes = {
+    bottomnavbar,
+    profile,
+    mydetails,
+    changePassword,
+    help,
+    appabout,
+  };
+
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     final name = settings.name ?? splash;
 
@@ -65,7 +77,12 @@ class AppRoutes {
       settings: settings,
       builder: (context) => RouteAccess(
         publicRoute: _publicRoutes.contains(name),
-        bindWorkspace: !_publicRoutes.contains(name),
+        bindWorkspace:
+            !_publicRoutes.contains(name) && !_sharedRoutes.contains(name),
+        allowedRoles:
+            _publicRoutes.contains(name) || _sharedRoutes.contains(name)
+            ? null
+            : const {UserRole.admin},
         splash: name == splash,
         builder: (context) {
           switch (name) {
@@ -78,10 +95,12 @@ class AppRoutes {
             case forgotPassword:
               return const ForgotPasswordScreen();
             case bottomnavbar:
-              final initialIndex = settings.arguments is int
-                  ? settings.arguments as int
-                  : 0;
-              return BottomNavbarScreen(initialIndex: initialIndex);
+              final auth = context.watch<AppAuthProvider>();
+              return MorningWorkspace(
+                key: ValueKey((auth.currentUserId, auth.role)),
+                userId: auth.currentUserId!,
+                role: auth.role!,
+              );
             case home:
               return const HomeScreen();
             case students:
