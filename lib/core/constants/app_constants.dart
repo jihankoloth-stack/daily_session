@@ -9,10 +9,17 @@ class AppConstants {
 
   // Data record types
   static const String studentsCollection = 'students';
+
+
+
   static const String sessionsCollection = 'sessions';
   static const String activitiesCollection = 'activities';
+
+
   static const String assignmentsCollection = 'assignments';
   static const String completionRecordsCollection = 'completion_records';
+
+  
 
   // SharedPreferences Keys
   static const String prefLastTabIndex = 'last_tab_index';

@@ -37,6 +37,7 @@ class _BottomNavbarScreenState extends State<BottomNavbarScreen> {
       HomeScreen(onSwitchTab: _switchTab),
       const StudentsScreen(),
       const ScheduleScreen(),
+
       const ProfileScreen(),
     ];
 
