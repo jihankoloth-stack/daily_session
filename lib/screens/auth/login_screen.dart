@@ -18,6 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -41,32 +42,34 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _login() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
     final auth = context.read<AppAuthProvider>();
-    final success = await auth.login(
-      email: _emailController.text.trim(),
-      password: _passwordController.text,
-    );
-    if (!mounted) return;
-    if (success) {
-      Navigator.pushNamedAndRemoveUntil(
-        context,
-        AppRoutes.bottomnavbar,
-        (route) => false,
+    if (_submitting || auth.isLoading || auth.isProfileLoading) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _submitting = true);
+    try {
+      final success = await auth.login(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
       );
-    } else if (auth.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(auth.errorMessage!),
-          backgroundColor: AppTheme.errorRed,
-        ),
-      );
+      if (!mounted) return;
+      if (success && auth.isAuthorized) {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          AppRoutes.dashboardForRole(auth.role),
+          (route) => false,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AppAuthProvider>();
+    final busy = _submitting || auth.isLoading || auth.isProfileLoading;
+    final errorMessage = auth.errorMessage;
+    final signupMessage = auth.signupMessage;
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundColor,
@@ -105,9 +108,79 @@ class _LoginScreenState extends State<LoginScreen> {
                             color: AppTheme.primaryColor,
                           ),
                         ),
-                        const SizedBox(height: 36),
+                        const SizedBox(height: 28),
+                        if (signupMessage != null &&
+                            signupMessage.isNotEmpty &&
+                            (errorMessage == null || errorMessage.isEmpty)) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppTheme.completedGreenBg,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  Icons.check_circle_outline,
+                                  color: AppTheme.completedGreenText,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    signupMessage,
+                                    style: const TextStyle(
+                                      color: AppTheme.completedGreenText,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        if (errorMessage != null && errorMessage.isNotEmpty) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppTheme.errorBg,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: AppTheme.errorRed.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline,
+                                  color: AppTheme.errorRed,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    errorMessage,
+                                    style: const TextStyle(
+                                      color: AppTheme.errorRed,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                         TextFormField(
                           controller: _emailController,
+                          enabled: !busy,
                           keyboardType: TextInputType.emailAddress,
                           textInputAction: TextInputAction.next,
                           validator: (value) {
@@ -127,9 +200,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 16),
                         TextFormField(
                           controller: _passwordController,
+                          enabled: !busy,
                           obscureText: _obscurePassword,
                           textInputAction: TextInputAction.done,
-                          onFieldSubmitted: (_) => _login(),
+                          onFieldSubmitted: busy ? null : (_) => _login(),
                           validator: (value) {
                             if ((value ?? '').isEmpty) {
                               return 'Please enter your password';
@@ -141,11 +215,14 @@ class _LoginScreenState extends State<LoginScreen> {
                             hintText: 'Password',
                             labelText: 'Password',
                             suffixIcon: IconButton(
-                              onPressed: () {
-                                setState(
-                                  () => _obscurePassword = !_obscurePassword,
-                                );
-                              },
+                              onPressed: busy
+                                  ? null
+                                  : () {
+                                      setState(
+                                        () => _obscurePassword =
+                                            !_obscurePassword,
+                                      );
+                                    },
                               icon: Icon(
                                 _obscurePassword
                                     ? Icons.visibility_outlined
@@ -157,7 +234,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         Align(
                           alignment: Alignment.centerRight,
                           child: TextButton(
-                            onPressed: auth.isLoading
+                            onPressed: busy
                                 ? null
                                 : () {
                                     Navigator.pushNamed(
@@ -177,38 +254,33 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 12),
                         CustomButton(
                           buttontext: 'Login',
-                          isLoading: auth.isLoading,
-                          onPressed: auth.isLoading ? null : _login,
+                          isLoading: busy,
+                          onPressed: busy ? null : _login,
                         ),
-                        const SizedBox(height: 20),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: ElevatedButton(
-                            onPressed: auth.isLoading
-                                ? null
-                                : () {
-                                    Navigator.pushNamed(
-                                      context,
-                                      AppRoutes.signup,
-                                    );
-                                  },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.primaryColor,
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
+                        const SizedBox(height: 16),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            const Text(
+                              "Don't have an account?",
+                              style: TextStyle(color: AppTheme.navyBlue),
+                            ),
+                            TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () {
+                                      Navigator.pushNamed(
+                                        context,
+                                        AppRoutes.signup,
+                                      );
+                                    },
+                              child: const Text(
+                                'Sign Up',
+                                style: TextStyle(fontWeight: FontWeight.bold),
                               ),
                             ),
-                            child: const Text(
-                              'Sign Up',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
+                          ],
                         ),
                       ],
                     ),

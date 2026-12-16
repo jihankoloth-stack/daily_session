@@ -21,6 +21,7 @@ class _MyDetailsScreenState extends State<MyDetailsScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _emailController;
+  late final TextEditingController _phoneController;
   XFile? _pickedImage;
   Uint8List? _preview;
 
@@ -32,12 +33,16 @@ class _MyDetailsScreenState extends State<MyDetailsScreen> {
     _emailController = TextEditingController(
       text: auth.userProfile?.email ?? auth.email ?? '',
     );
+    _phoneController = TextEditingController(
+      text: auth.userProfile?.phone ?? '',
+    );
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -67,6 +72,7 @@ class _MyDetailsScreenState extends State<MyDetailsScreen> {
     final success = await auth.updateProfile(
       name: _nameController.text.trim(),
       email: newEmail,
+      phone: _phoneController.text.trim(),
       imageFile: _pickedImage,
     );
     if (!mounted) return;
@@ -181,6 +187,24 @@ class _MyDetailsScreenState extends State<MyDetailsScreen> {
                         prefixIcon: Icon(Icons.email_outlined),
                         helperText:
                             'Changing email sends a verification link to the new address.',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _phoneController,
+                      keyboardType: TextInputType.phone,
+                      validator: (value) {
+                        final text = value?.trim() ?? '';
+                        if (text.isEmpty) return null;
+                        final digits = text.replaceAll(RegExp(r'\D'), '');
+                        if (digits.length < 7) {
+                          return 'Enter a valid phone number';
+                        }
+                        return null;
+                      },
+                      decoration: const InputDecoration(
+                        labelText: 'Phone Number',
+                        prefixIcon: Icon(Icons.phone_outlined),
                       ),
                     ),
                     const SizedBox(height: 16),

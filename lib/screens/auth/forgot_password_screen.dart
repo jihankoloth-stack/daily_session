@@ -16,6 +16,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   bool _emailSent = false;
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -24,33 +25,35 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _sendReset() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
     final auth = context.read<AppAuthProvider>();
-    final success = await auth.sendPasswordReset(_emailController.text.trim());
-    if (!mounted) return;
-    if (success) {
-      setState(() => _emailSent = true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Password reset email sent. Check your inbox and spam folder.',
+    if (_submitting || auth.isLoading) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _submitting = true);
+    try {
+      final success = await auth.sendPasswordReset(
+        _emailController.text.trim(),
+      );
+      if (!mounted) return;
+      if (success) {
+        setState(() => _emailSent = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Password reset email sent. Check your inbox and spam folder.',
+            ),
+            backgroundColor: AppTheme.completedGreenText,
           ),
-          backgroundColor: AppTheme.completedGreenText,
-        ),
-      );
-    } else if (auth.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(auth.errorMessage!),
-          backgroundColor: AppTheme.errorRed,
-        ),
-      );
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AppAuthProvider>();
+    final busy = _submitting || auth.isLoading;
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundColor,
@@ -95,8 +98,32 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                           style: TextStyle(color: Colors.black54, fontSize: 14),
                         ),
                         const SizedBox(height: 24),
+                        if (auth.errorMessage != null &&
+                            auth.errorMessage!.isNotEmpty) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppTheme.errorBg,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: AppTheme.errorRed.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Text(
+                              auth.errorMessage!,
+                              style: const TextStyle(
+                                color: AppTheme.errorRed,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                         TextFormField(
                           controller: _emailController,
+                          enabled: !busy,
                           keyboardType: TextInputType.emailAddress,
                           validator: (value) {
                             final text = value?.trim() ?? '';
@@ -117,8 +144,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                           buttontext: _emailSent
                               ? 'Resend Reset Email'
                               : 'Send Reset Link',
-                          isLoading: auth.isLoading,
-                          onPressed: _sendReset,
+                          isLoading: busy,
+                          onPressed: busy ? null : _sendReset,
                         ),
                         if (_emailSent) ...[
                           const SizedBox(height: 16),

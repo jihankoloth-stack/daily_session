@@ -15,6 +15,8 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
+  bool _navigated = false;
+
   @override
   void initState() {
     super.initState();
@@ -30,13 +32,15 @@ class _SplashScreenState extends State<SplashScreen> {
       Future<void>.delayed(const Duration(seconds: 2)),
     ]);
 
-    if (!mounted) return;
-    if (auth.isAuthenticated) {
+    if (!mounted || _navigated) return;
+    _navigated = true;
+
+    if (auth.isAuthenticated && auth.recoveringPassword) {
+      Navigator.pushReplacementNamed(context, AppRoutes.changePassword);
+    } else if (auth.isAuthorized) {
       Navigator.pushReplacementNamed(
         context,
-        auth.recoveringPassword
-            ? AppRoutes.changePassword
-            : AppRoutes.bottomnavbar,
+        AppRoutes.dashboardForRole(auth.role),
       );
     } else {
       Navigator.pushReplacementNamed(context, AppRoutes.login);

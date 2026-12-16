@@ -23,13 +23,13 @@ For a web app hosted under a path or a desktop build with a web callback,
 set `SUPABASE_AUTH_REDIRECT_URL` to that allowed URL at build time. Request
 password recovery from the same installed app or browser that opens the link.
 
-## Assigning a role
+## Roles and Account Provisioning
 
-Open **Table Editor → public → profiles** in Supabase. Find the row by email or
-Auth UUID and set `role` to `admin`, `advisor`, or `user`. Only someone
-authorized to edit the table from the dashboard can make this change. The app
-reads the current database role when it restores the session, refreshes the
-token, or resumes from the background.
+The application supports three roles in `public.profiles`: `admin`, `advisor`, and `user` (Normal User).
+
+- **Admin & Advisor accounts:** Create manually in Supabase **Authentication → Users → Add user**, then open **Table Editor → public → profiles**, set `role` to `admin` or `advisor`, set `full_name`, and ensure `status` is `active`.
+- **Normal User accounts:** Users register via the app's **Sign Up** screen, which dynamically loads active Advisors (`role = 'advisor'` and `status = 'active'`), creates the Supabase Auth user, validates the selected `advisor_id` on the backend (`daily_session_sync_profile` / `complete_user_signup`), stores `role = 'user'` and `advisor_id` in `public.profiles`, and links the pair in `public.morning_advisor_interns`.
+- **Deactivating an account:** Set `status` to `inactive` in `public.profiles`. Both database RLS policies and the Flutter app immediately deny access and sign out inactive users.
 
 ## Existing records
 

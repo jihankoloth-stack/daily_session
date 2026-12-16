@@ -34,9 +34,11 @@ class RouteAccess extends StatelessWidget {
             (auth.userProfile == null || allowedRoles != null))) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    if (!auth.isAuthenticated) return const LoginScreen();
-    final role = auth.role;
-    if (role == null) {
+    if (!auth.isAuthenticated || auth.needsProfileCompletion) {
+      return const LoginScreen();
+    }
+    final profile = auth.userProfile;
+    if (profile == null) {
       return Scaffold(
         body: Center(
           child: Padding(
@@ -75,6 +77,10 @@ class RouteAccess extends StatelessWidget {
         ),
       );
     }
+    if (!profile.isActive) {
+      return const LoginScreen();
+    }
+    final role = profile.role;
     if (allowedRoles != null && !allowedRoles!.contains(role)) {
       return Scaffold(
         appBar: AppBar(title: const Text('Access denied')),

@@ -27,10 +27,13 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _initializing = true;
   bool _loadingProfile = false;
   bool _loading = false;
+  bool _handlingAuthTransition = false;
   String? _error;
   String? _profileError;
-  bool _awaitingConfirmation = false;
   bool _recoveringPassword = false;
+  bool _awaitingConfirmation = false;
+  bool _needsProfileCompletion = false;
+  String? _signupMessage;
 
   UserModel? get userProfile => _profile;
   UserRole? get role => _profile?.role;
@@ -44,11 +47,18 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool get isAuthenticated => _session?.isExpired == false;
+  bool get isAuthorized =>
+      isAuthenticated &&
+      !_needsProfileCompletion &&
+      _profile != null &&
+      _profile!.isActive;
   bool get isInitializing => _initializing;
   bool get isProfileLoading => _loadingProfile;
   bool get isLoading => _loading;
-  bool get awaitingConfirmation => _awaitingConfirmation;
   bool get recoveringPassword => _recoveringPassword;
+  bool get awaitingConfirmation => _awaitingConfirmation;
+  bool get needsProfileCompletion => _needsProfileCompletion;
+  String? get signupMessage => _signupMessage;
   String? get errorMessage => _error;
   String? get profileError => _profileError;
   bool get hasPasswordProvider => isAuthenticated;
@@ -60,10 +70,29 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (_disposed) return;
     WidgetsBinding.instance.addObserver(this);
     final auth = _service.auth;
+
+    try {
+      final cached = auth.currentSession;
+      if (cached?.isExpired ?? false) {
+        await auth.refreshSession();
+      }
+      await _acceptSession(auth.currentSession, revalidate: true);
+    } catch (error) {
+      _error = ErrorHandler.getMessage(error);
+      await _acceptSession(null);
+    } finally {
+      _initializing = false;
+      _emit();
+    }
+
+    if (_disposed) return;
     _subscription = auth.onAuthStateChange.listen(
       (state) {
         if (state.event == AuthChangeEvent.passwordRecovery) {
           _recoveringPassword = true;
+        }
+        if (_handlingAuthTransition || _needsProfileCompletion) {
+          return;
         }
         unawaited(
           _acceptSession(
@@ -83,20 +112,6 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
         }
       },
     );
-
-    try {
-      final cached = auth.currentSession;
-      if (cached?.isExpired ?? false) {
-        await auth.refreshSession();
-      }
-      await _acceptSession(auth.currentSession);
-    } catch (error) {
-      _error = ErrorHandler.getMessage(error);
-      await _acceptSession(null);
-    } finally {
-      _initializing = false;
-      _emit();
-    }
   }
 
   Future<void> _acceptSession(
@@ -111,11 +126,16 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
       _generation++;
       _profileRequest = null;
       _profile = null;
-      _profileError = null;
       _loadingProfile = false;
-      if (session == null) _recoveringPassword = false;
+      if (session != null) {
+        _profileError = null;
+      } else {
+        _recoveringPassword = false;
+      }
     }
-    if (session != null && (_profile == null || revalidate)) {
+    if (session != null &&
+        !_needsProfileCompletion &&
+        (_profile == null || revalidate)) {
       await refreshProfile();
     } else {
       _emit();
@@ -125,16 +145,33 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> refreshProfile() {
     final id = currentUserId;
     if (id == null || _disposed) return Future.value();
-    return _profileRequest ??= _fetchProfile(id, _generation);
+    return _profileRequest ??= _fetchProfile(
+      id,
+      _session?.user.email,
+      _generation,
+    );
   }
 
-  Future<void> _fetchProfile(String id, int generation) async {
+  Future<void> _fetchProfile(
+    String id,
+    String? expectedEmail,
+    int generation,
+  ) async {
     _loadingProfile = true;
     _profileError = null;
     _emit();
     try {
-      final profile = await _service.getProfile(id);
-      if (_generation == generation && !_disposed) _profile = profile;
+      final profile = await _service.getProfile(
+        id,
+        expectedEmail: expectedEmail,
+      );
+      if (_generation == generation && !_disposed) {
+        _profile = profile;
+      }
+    } on AuthAccessException catch (error) {
+      if (_generation == generation && !_disposed) {
+        await _revokeUnauthorizedSession(error.message);
+      }
     } catch (error) {
       if (_generation == generation && !_disposed) {
         _profile = null;
@@ -149,45 +186,152 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<bool> register({
+  Future<void> _revokeUnauthorizedSession(String message) async {
+    _generation++;
+    _profileRequest = null;
+    _session = null;
+    _profile = null;
+    _recoveringPassword = false;
+    _loadingProfile = false;
+    _profileError = message;
+    _error = message;
+    try {
+      await _service.auth.signOut();
+    } catch (_) {
+      // Keep local access denied even if remote sign-out fails offline.
+    }
+    _emit();
+  }
+
+  Future<List<AdvisorOption>> fetchActiveAdvisors() =>
+      _service.fetchActiveAdvisors();
+
+  Future<bool> registerNormalUser({
     required String name,
     required String email,
     required String password,
+    String? phone,
+    required String advisorId,
   }) => _run(() async {
     _awaitingConfirmation = false;
-    final response = await _service.register(name, email, password);
-    if (response.user?.identities?.isEmpty ?? false) {
-      throw Exception(
-        'If you already have an account, sign in or reset your password.',
-      );
+    _signupMessage = null;
+    _profileError = null;
+
+    _handlingAuthTransition = true;
+    try {
+      var hasActiveSession = _service.auth.currentSession != null;
+      if (!_needsProfileCompletion || !hasActiveSession) {
+        _needsProfileCompletion = true;
+        try {
+          final response = await _service.registerNormalUserAuth(
+            name: name,
+            email: email,
+            password: password,
+            phone: phone,
+            advisorId: advisorId,
+          );
+          if (response.user?.identities?.isEmpty ?? false) {
+            _needsProfileCompletion = false;
+            throw Exception(
+              'An account already exists with this email address. Please sign in or reset your password.',
+            );
+          }
+          if (response.session == null) {
+            _awaitingConfirmation = true;
+            _needsProfileCompletion = false;
+            _signupMessage =
+                'Account created! Check your email to confirm your account, then log in.';
+            return true;
+          }
+          _session = response.session;
+          hasActiveSession = true;
+        } catch (_) {
+          _needsProfileCompletion = false;
+          rethrow;
+        }
+      }
+
+      if (hasActiveSession) {
+        _needsProfileCompletion = true;
+        await _service.completeUserSignup(
+          name: name,
+          phone: phone,
+          advisorId: advisorId,
+        );
+        _needsProfileCompletion = false;
+      }
+
+      _signupMessage =
+          'Account created successfully! Please log in with your credentials.';
+      await _clearSignupSession();
+      return true;
+    } finally {
+      _handlingAuthTransition = false;
     }
-    _awaitingConfirmation = response.session == null;
-    if (_awaitingConfirmation) return true;
-    await _acceptSession(response.session);
-    return true;
   });
+
+  Future<void> _clearSignupSession() async {
+    _generation++;
+    _profileRequest = null;
+    _session = null;
+    _profile = null;
+    _profileError = null;
+    _loadingProfile = false;
+    try {
+      await _service.auth.signOut();
+    } catch (_) {
+      // Ignore network issues when clearing temporary post-signup session.
+    }
+    _emit();
+  }
+
+  Future<void> cancelIncompleteSignup() async {
+    if (!_needsProfileCompletion) return;
+    _needsProfileCompletion = false;
+    _error = null;
+    await _clearSignupSession();
+  }
 
   Future<bool> login({
     required String email,
     required String password,
     bool rememberEmail = true,
   }) => _run(() async {
-    final response = await _service.auth.signInWithPassword(
-      email: email,
-      password: password,
-    );
-    await _acceptSession(response.session);
+    _profileError = null;
+    _signupMessage = null;
+    _awaitingConfirmation = false;
+    _needsProfileCompletion = false;
+    _handlingAuthTransition = true;
     try {
-      final preferences = await SharedPreferences.getInstance();
-      if (rememberEmail) {
-        await preferences.setString(AppConstants.prefRememberedEmail, email);
-      } else {
-        await preferences.remove(AppConstants.prefRememberedEmail);
+      final response = await _service.auth.signInWithPassword(
+        email: email,
+        password: password,
+      );
+      await _acceptSession(response.session, revalidate: true);
+      if (!isAuthorized) {
+        final message =
+            _error ??
+            _profileError ??
+            const UnauthorizedAccountException().message;
+        if (_session != null || _error == null) {
+          await _revokeUnauthorizedSession(message);
+        }
+        return false;
       }
-    } catch (_) {
-      // Remembering an email is optional and does not affect sign-in.
+      try {
+        final preferences = await SharedPreferences.getInstance();
+        if (rememberEmail) {
+          await preferences.setString(AppConstants.prefRememberedEmail, email);
+        } else {
+          await preferences.remove(AppConstants.prefRememberedEmail);
+        }
+      } catch (_) {
+        // Remembering an email is optional and does not affect sign-in.
+      }
+      return true;
+    } finally {
+      _handlingAuthTransition = false;
     }
-    return true;
   });
 
   Future<String?> getRememberedEmail() async {
@@ -210,6 +354,7 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> updateProfile({
     required String name,
     String? email,
+    String? phone,
     XFile? imageFile,
   }) => _run(() async {
     final id = currentUserId;
@@ -217,9 +362,13 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     final photo = imageFile == null
         ? null
         : await _storage.uploadUserProfileImage(userId: id, file: imageFile);
-    await _service.updateProfile(id, name, photo);
-    if (email != null && email != this.email) {
-      await _service.auth.updateUser(UserAttributes(email: email));
+    await _service.updateProfile(id, name, photo, phone: phone);
+    final trimmedEmail = email?.trim();
+    final currentEmail = this.email?.trim().toLowerCase() ?? '';
+    if (trimmedEmail != null &&
+        trimmedEmail.isNotEmpty &&
+        trimmedEmail.toLowerCase() != currentEmail) {
+      await _service.auth.updateUser(UserAttributes(email: trimmedEmail));
     }
     await refreshProfile();
     if (_profileError != null) throw Exception(_profileError);
@@ -244,9 +393,15 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   });
 
   Future<bool> logout() => _run(() async {
-    await _service.auth.signOut();
-    await _acceptSession(null);
-    return true;
+    _profileError = null;
+    _handlingAuthTransition = true;
+    try {
+      await _service.auth.signOut();
+      await _acceptSession(null);
+      return true;
+    } finally {
+      _handlingAuthTransition = false;
+    }
   });
 
   Future<bool> _run(Future<bool> Function() action) async {

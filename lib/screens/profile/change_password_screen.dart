@@ -22,6 +22,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   bool _hideCurrent = true;
   bool _hideNew = true;
   bool _hideConfirm = true;
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -32,43 +33,50 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   }
 
   Future<void> _submit() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
     final auth = context.read<AppAuthProvider>();
-    final recovery = auth.recoveringPassword;
-    final success = await auth.changePassword(
-      currentPassword: _currentController.text,
-      newPassword: _newController.text,
-    );
-    if (!mounted) return;
-    if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Password changed successfully.'),
-          backgroundColor: AppTheme.completedGreenText,
-        ),
+    if (_submitting || auth.isLoading) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _submitting = true);
+    try {
+      final recovery = auth.recoveringPassword;
+      final success = await auth.changePassword(
+        currentPassword: _currentController.text,
+        newPassword: _newController.text,
       );
-      if (recovery) {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          AppRoutes.bottomnavbar,
-          (_) => false,
+      if (!mounted) return;
+      if (success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Password changed successfully.'),
+            backgroundColor: AppTheme.completedGreenText,
+          ),
         );
-      } else {
-        Navigator.pop(context);
+        if (recovery) {
+          Navigator.pushNamedAndRemoveUntil(
+            context,
+            AppRoutes.dashboardForRole(auth.role),
+            (_) => false,
+          );
+        } else {
+          Navigator.pop(context);
+        }
+      } else if (auth.errorMessage != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(auth.errorMessage!),
+            backgroundColor: AppTheme.errorRed,
+          ),
+        );
       }
-    } else if (auth.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(auth.errorMessage!),
-          backgroundColor: AppTheme.errorRed,
-        ),
-      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AppAuthProvider>();
+    final busy = _submitting || auth.isLoading;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Change Password')),
@@ -150,8 +158,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                     const SizedBox(height: 28),
                     CustomButton(
                       buttontext: 'Update Password',
-                      isLoading: auth.isLoading,
-                      onPressed: _submit,
+                      isLoading: busy,
+                      onPressed: busy ? null : _submit,
                     ),
                   ],
                 ),

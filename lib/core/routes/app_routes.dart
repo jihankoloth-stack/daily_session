@@ -31,6 +31,9 @@ class AppRoutes {
   static const String login = '/login';
   static const String signup = '/signup';
   static const String forgotPassword = '/forgot-password';
+  static const String adminDashboard = '/admin-dashboard';
+  static const String advisorDashboard = '/advisor-dashboard';
+  static const String userDashboard = '/user-dashboard';
   static const String bottomnavbar = '/bottomnavbar';
   static const String home = '/home';
   static const String students = '/students';
@@ -54,6 +57,13 @@ class AppRoutes {
   static const String international = '/international';
   static const String technews = '/technews';
 
+  static String dashboardForRole(UserRole? role) => switch (role) {
+    UserRole.admin => adminDashboard,
+    UserRole.advisor => advisorDashboard,
+    UserRole.user => userDashboard,
+    null => login,
+  };
+
   static const Set<String> _publicRoutes = {
     splash,
     login,
@@ -70,6 +80,17 @@ class AppRoutes {
     appabout,
   };
 
+  static Set<UserRole>? _allowedRolesFor(String name) {
+    if (_publicRoutes.contains(name)) return null;
+    if (name == adminDashboard) return const {UserRole.admin};
+    if (name == advisorDashboard) return const {UserRole.advisor};
+    if (name == userDashboard) return const {UserRole.user};
+    if (_sharedRoutes.contains(name)) {
+      return const {UserRole.admin, UserRole.advisor, UserRole.user};
+    }
+    return const {UserRole.admin};
+  }
+
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     final name = settings.name ?? splash;
 
@@ -78,11 +99,12 @@ class AppRoutes {
       builder: (context) => RouteAccess(
         publicRoute: _publicRoutes.contains(name),
         bindWorkspace:
-            !_publicRoutes.contains(name) && !_sharedRoutes.contains(name),
-        allowedRoles:
-            _publicRoutes.contains(name) || _sharedRoutes.contains(name)
-            ? null
-            : const {UserRole.admin},
+            !_publicRoutes.contains(name) &&
+            !_sharedRoutes.contains(name) &&
+            name != adminDashboard &&
+            name != advisorDashboard &&
+            name != userDashboard,
+        allowedRoles: _allowedRolesFor(name),
         splash: name == splash,
         builder: (context) {
           switch (name) {
@@ -94,6 +116,27 @@ class AppRoutes {
               return const SignupScreen();
             case forgotPassword:
               return const ForgotPasswordScreen();
+            case adminDashboard:
+              final auth = context.watch<AppAuthProvider>();
+              return MorningWorkspace(
+                key: ValueKey((auth.currentUserId, UserRole.admin)),
+                userId: auth.currentUserId!,
+                role: UserRole.admin,
+              );
+            case advisorDashboard:
+              final auth = context.watch<AppAuthProvider>();
+              return MorningWorkspace(
+                key: ValueKey((auth.currentUserId, UserRole.advisor)),
+                userId: auth.currentUserId!,
+                role: UserRole.advisor,
+              );
+            case userDashboard:
+              final auth = context.watch<AppAuthProvider>();
+              return MorningWorkspace(
+                key: ValueKey((auth.currentUserId, UserRole.user)),
+                userId: auth.currentUserId!,
+                role: UserRole.user,
+              );
             case bottomnavbar:
               final auth = context.watch<AppAuthProvider>();
               return MorningWorkspace(

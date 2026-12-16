@@ -106,6 +106,7 @@ class _BottomNavbarScreenState extends State<BottomNavbarScreen> {
               ),
             ),
           if (desktop) const VerticalDivider(width: 1),
+
           Expanded(
             key: const ValueKey('tab-content'),
             child: IndexedStack(index: _currentIndex, children: pages),

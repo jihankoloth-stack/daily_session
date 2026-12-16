@@ -792,7 +792,12 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
           onTap: () => setState(() => _tab = 2),
         ),
       ]),
-    if (_advisor)
+    if (_advisor) ...[
+      if (_byId('people', widget.userId) case final person?)
+        _person(
+          person,
+          subtitle: '${person['email']?.toString() ?? ''} · Advisor',
+        ),
       _section('Overview', [
         ListTile(
           leading: const Icon(Icons.person_outline),
@@ -807,6 +812,21 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
           onTap: () => setState(() => _tab = 2),
         ),
       ]),
+      _section('Assigned groups', [
+        for (final group in _rows('groups'))
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.groups_outlined),
+              title: Text('${group['code']} · ${group['name']}'),
+              subtitle: Text(
+                '${_where('memberships', 'group_id', group['id']).length} interns',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _groupDetails(group),
+            ),
+          ),
+      ]),
+    ],
     if (!_admin && !_advisor) ...[
       if (_byId('people', widget.userId) case final person?) _person(person),
       _section(
@@ -843,7 +863,15 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         _section(
           'Advisors',
           _people('advisor')
-              .map((row) => _person(row, onTap: () => _advisorDetails(row)))
+              .map(
+                (row) => _person(
+                  row,
+                  subtitle: row['status'] == 'inactive'
+                      ? '${row['email']?.toString() ?? ''} · Inactive'
+                      : null,
+                  onTap: () => _advisorDetails(row),
+                ),
+              )
               .toList(),
         ),
       ];

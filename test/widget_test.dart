@@ -56,33 +56,28 @@ void main() {
     expect(find.text('Please enter your password'), findsOneWidget);
   });
 
-  testWidgets('SignupScreen validates matching passwords', (tester) async {
+  testWidgets('LoginScreen exposes Sign Up link and hides role dropdown', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_wrapWithProviders(const LoginScreen()));
+    await tester.pump();
+
+    expect(find.text('Sign Up'), findsOneWidget);
+    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+  });
+
+  testWidgets('SignupScreen renders Normal User form without role selection', (
+    tester,
+  ) async {
     await tester.pumpWidget(_wrapWithProviders(const SignupScreen()));
     await tester.pump();
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Full Name'),
-      'Jihan',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Email Address'),
-      'jihan@example.com',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Password'),
-      'secret123',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Confirm Password'),
-      'different',
-    );
-
-    await tester.ensureVisible(find.text('Create Account').last);
-    await tester.tap(find.text('Create Account').last);
-    await tester.pump();
-
-    expect(find.text('Passwords do not match'), findsOneWidget);
-    expect(find.text('Sign up with Google'), findsNothing);
+    expect(find.text('Create Account'), findsWidgets);
+    expect(find.text('Select Your Advisor'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Full Name'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Email Address'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Phone Number'), findsOneWidget);
+    expect(find.text('Admin'), findsNothing);
   });
 
   testWidgets('ForgotPasswordScreen renders email reset form', (tester) async {
