@@ -53,6 +53,27 @@ class AuthService {
     ];
   }
 
+  /// Verifies that the selected Advisor is still active before calling signUp.
+  Future<bool> isAdvisorActive(String advisorId) async {
+    final row = await client
+        .from('profiles')
+        .select('id')
+        .eq('id', advisorId)
+        .eq('role', 'advisor')
+        .eq('status', 'active')
+        .maybeSingle();
+    return row != null;
+  }
+
+  /// Resends a signup confirmation email explicitly when requested by the user.
+  Future<void> resendSignupConfirmation(String email) async {
+    await auth.resend(
+      type: OtpType.signup,
+      email: email.trim(),
+      emailRedirectTo: redirectUrl,
+    );
+  }
+
   /// Registers a Normal User via Supabase Auth. Role elevation is never sent or
   /// trusted; the backend trigger and RPC enforce role = 'user'.
   Future<AuthResponse> registerNormalUserAuth({

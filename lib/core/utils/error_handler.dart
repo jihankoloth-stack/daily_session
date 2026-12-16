@@ -6,8 +6,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class ErrorHandler {
   ErrorHandler._();
 
+  static const String emailRateLimitMessage =
+      'Email verification requests have reached their temporary limit. Please wait before trying again.';
+  static const String requestRateLimitMessage =
+      'Too many authentication requests were sent. Please wait a moment before trying again.';
+
   static String getMessage(Object error) {
-    if (error is AuthRetryableFetchException || error is SocketException) {
+    if (error is AuthRetryableFetchException ||
+        error is SocketException ||
+        error.runtimeType.toString() == 'ClientException') {
       return 'Unable to reach Supabase. Check your connection and try again.';
     }
     if (error is AuthException) {
@@ -17,14 +24,15 @@ class ErrorHandler {
         'email_exists' || 'user_already_exists' =>
           'An account already exists with this email address.',
         'email_address_invalid' || 'validation_failed' =>
-          'Check the email address and other fields and try again.',
-        'weak_password' => 'Choose a stronger password.',
+          'Please enter a valid email address and check all fields.',
+        'email_address_not_authorized' =>
+          'This email address cannot receive confirmation emails with the current Supabase default mail settings. Configure Custom SMTP in Supabase.',
+        'weak_password' =>
+          'Password is too weak. Choose a stronger password.',
         'user_banned' =>
           'This account is disabled. Please contact the Administrator.',
-        'over_email_send_rate_limit' =>
-          'Email sending limit reached. Too many confirmation or password reset emails were sent. Please wait before requesting another email.',
-        'over_request_rate_limit' =>
-          'Too many authentication requests were sent to Supabase. Please wait a moment before trying again.',
+        'over_email_send_rate_limit' => emailRateLimitMessage,
+        'over_request_rate_limit' => requestRateLimitMessage,
         'session_not_found' ||
         'refresh_token_not_found' ||
         'refresh_token_already_used' => 'Your session expired. Sign in again.',
@@ -33,8 +41,8 @@ class ErrorHandler {
         _ =>
           error.statusCode == '429'
               ? (error.message.toLowerCase().contains('email')
-                    ? 'Email sending limit reached. Too many confirmation or password reset emails were sent. Please wait before requesting another email.'
-                    : 'Too many authentication requests were sent to Supabase. Please wait a moment before trying again.')
+                    ? emailRateLimitMessage
+                    : requestRateLimitMessage)
               : (error.message.isNotEmpty
                     ? error.message
                     : 'Authentication failed. Please try again.'),

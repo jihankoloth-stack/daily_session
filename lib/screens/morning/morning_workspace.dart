@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
+import 'package:mini_project/core/theme/app_theme.dart';
 import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/providers/auth_provider.dart';
 import 'package:mini_project/services/morning_repository.dart';
@@ -49,6 +50,19 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
   List<MorningRow> _rows(String key) => _data[key] ?? const [];
   List<MorningRow> _people(String role) =>
       _rows('people').where((row) => row['role'] == role).toList();
+  List<MorningRow> get _activeAdvisors =>
+      _people('advisor').where((row) => row['status'] == 'active').toList();
+  List<MorningRow> _assignedUsersForAdvisor(Object? advisorId) {
+    final seen = <Object?>{};
+    final users = <MorningRow>[];
+    for (final row in _people('user')) {
+      if (row['advisor_id'] == advisorId && seen.add(row['id'])) {
+        users.add(row);
+      }
+    }
+    return users;
+  }
+
   List<MorningRow> _where(String table, String column, Object? value) =>
       _rows(table).where((row) => row[column] == value).toList();
   MorningRow? _byId(String table, Object? id) =>
@@ -207,71 +221,6 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       return;
     }
     await _save('schedule', {'advisor_id': advisor['id'], 'date': key});
-  }
-
-  Future<void> _assignInterns(Object? advisor) async {
-    final existing = _where(
-      'links',
-      'advisor_id',
-      advisor,
-    ).map((row) => row['intern_id']).toSet();
-    final selected = <Object?>{};
-    final interns = _people('user');
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: const Text('Assign interns'),
-          content: SizedBox(
-            width: 440,
-            child: interns.isEmpty
-                ? const Text('There are no registered interns.')
-                : ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final intern in interns)
-                        CheckboxListTile(
-                          title: Text(_name(intern['id'])),
-                          subtitle: existing.contains(intern['id'])
-                              ? const Text('Already assigned')
-                              : null,
-                          value:
-                              existing.contains(intern['id']) ||
-                              selected.contains(intern['id']),
-                          onChanged: existing.contains(intern['id'])
-                              ? null
-                              : (checked) => update(() {
-                                  if (checked == true) {
-                                    selected.add(intern['id']);
-                                  } else {
-                                    selected.remove(intern['id']);
-                                  }
-                                }),
-                        ),
-                    ],
-                  ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: selected.isEmpty
-                  ? null
-                  : () => Navigator.pop(dialog, true),
-              child: Text('Assign ${selected.length}'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (accepted == true && mounted) {
-      await _save('assign_interns', {
-        'advisor_id': advisor,
-        'intern_ids': selected.toList(),
-      });
-    }
   }
 
   Future<void> _editGroup([MorningRow? group]) async {
@@ -505,77 +454,81 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         ),
       );
 
-  Future<void> _reassign(Object? advisor, Object? intern) async {
-    final next = await showDialog<String>(
-      context: context,
-      builder: (dialog) => SimpleDialog(
-        title: const Text('Reassign intern'),
-        children: [
-          for (final person in _people(
-            'advisor',
-          ).where((person) => person['id'] != advisor))
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialog, person['id']),
-              child: Text(_name(person['id'])),
+  Widget _advisorCard(MorningRow advisor, {VoidCallback? onTap}) {
+    final assignedCount = _assignedUsersForAdvisor(advisor['id']).length;
+    final email = advisor['email']?.toString() ?? '';
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        leading: StoredAvatar(
+          photoPath: advisor['photo_url'] as String?,
+          backgroundColor: AppTheme.cardLightBlue,
+          child: const Icon(Icons.person_outline, color: AppTheme.navyBlue),
+        ),
+        title: Text(
+          _name(advisor['id']),
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (email.isNotEmpty) Text(email),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _StatusChip(
+                  label: 'Active',
+                  backgroundColor: AppTheme.completedGreenBg,
+                  textColor: AppTheme.completedGreenText,
+                ),
+                Text(
+                  '$assignedCount ${assignedCount == 1 ? 'user' : 'users'} assigned',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.primaryColor,
+                  ),
+                ),
+              ],
             ),
-        ],
+          ],
+        ),
+        isThreeLine: email.isNotEmpty,
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
       ),
     );
-    if (next != null && mounted) {
-      await _save('reassign_intern', {
-        'advisor_id': next,
-        'previous_advisor_id': advisor,
-        'intern_id': intern,
-      });
-    }
   }
 
   Future<void> _advisorDetails(MorningRow advisor) async {
-    final id = advisor['id'];
-    await _detail(
-      _name(id),
-      () => [
-        _person(advisor),
-        FilledButton.icon(
-          onPressed: _saving ? null : () => _assignInterns(id),
-          icon: const Icon(Icons.group_add_outlined),
-          label: const Text('Assign Interns'),
+    final id = advisor['id']?.toString() ?? '';
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _AdvisorDetailsScreen(
+          advisor: advisor,
+          repository: _repository,
+          reloadWorkspace: _reload,
+          revision: _revision,
+          role: widget.role,
+          userId: widget.userId,
+          errorFormatter: _errorText,
+          sessionsForAdvisor: () => _where('sessions', 'advisor_id', id),
+          sessionTileBuilder: _sessionTile,
+          groupNameForUser: (internId) {
+            final membership = _where(
+              'memberships',
+              'intern_id',
+              internId,
+            ).firstOrNull;
+            final group = _byId('groups', membership?['group_id']);
+            if (group == null) return null;
+            return '${group['code']} · ${group['name']}';
+          },
+          onScheduleSession: () => _schedule(advisor),
         ),
-        _section('Assigned interns', [
-          for (final link in _where('links', 'advisor_id', id))
-            ListTile(
-              title: Text(_name(link['intern_id'])),
-              trailing: PopupMenuButton<String>(
-                onSelected: (action) async {
-                  if (action == 'move') {
-                    await _reassign(id, link['intern_id']);
-                  } else if (await _confirm(
-                    'Remove intern',
-                    'Remove this intern from this advisor?',
-                  )) {
-                    await _save('remove_intern', {
-                      'advisor_id': id,
-                      'intern_id': link['intern_id'],
-                    });
-                  }
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'move', child: Text('Reassign')),
-                  PopupMenuItem(value: 'remove', child: Text('Remove')),
-                ],
-              ),
-            ),
-        ]),
-        _section(
-          'Morning sessions',
-          _where('sessions', 'advisor_id', id).map(_sessionTile).toList(),
-        ),
-      ],
-      floating: FloatingActionButton.extended(
-        heroTag: null,
-        onPressed: () => _schedule(advisor),
-        icon: const Icon(Icons.event_available_outlined),
-        label: const Text('Schedule a Morning Session'),
       ),
     );
   }
@@ -777,21 +730,72 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       UserRole.advisor => 'Advisor Dashboard',
       UserRole.user => 'Intern Dashboard',
     }, style: Theme.of(context).textTheme.headlineSmall),
-    if (_admin)
+    if (_admin) ...[
       _section('Overview', [
-        ListTile(
-          leading: const Icon(Icons.groups_outlined),
-          title: const Text('Advisors'),
-          trailing: Text('${_people('advisor').length}'),
-          onTap: () => setState(() => _tab = 1),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.people_outline, color: AppTheme.navyBlue),
+            title: const Text('Active Advisors'),
+            subtitle: const Text('Tap to view advisors and assigned users'),
+            trailing: Text(
+              '${_activeAdvisors.length}',
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.primaryColor,
+              ),
+            ),
+            onTap: () => setState(() => _tab = 1),
+          ),
         ),
-        ListTile(
-          leading: const Icon(Icons.person_outline),
-          title: const Text('Interns'),
-          trailing: Text('${_people('user').length}'),
-          onTap: () => setState(() => _tab = 2),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.person_outline, color: AppTheme.navyBlue),
+            title: const Text('Normal Users'),
+            subtitle: Text(
+              '${_people('user').where((u) => u['advisor_id'] != null).length} linked to advisors',
+            ),
+            trailing: Text(
+              '${_people('user').length}',
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.primaryColor,
+              ),
+            ),
+            onTap: () => setState(() => _tab = 1),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(
+              Icons.calendar_month_outlined,
+              color: AppTheme.navyBlue,
+            ),
+            title: const Text('Morning Sessions'),
+            subtitle: Text(
+              '${_rows('sessions').where((s) => s['status'] == 'scheduled').length} scheduled',
+            ),
+            trailing: Text(
+              '${_rows('sessions').length}',
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.primaryColor,
+              ),
+            ),
+            onTap: () => setState(() => _tab = 2),
+          ),
         ),
       ]),
+      _section(
+        'Advisors Summary',
+        _activeAdvisors
+            .take(4)
+            .map((row) => _advisorCard(row, onTap: () => _advisorDetails(row)))
+            .toList(),
+      ),
+    ],
     if (_advisor) ...[
       if (_byId('people', widget.userId) case final person?)
         _person(
@@ -850,7 +854,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
 
   List<Widget> _content() {
     if (_tab == 0) return _home();
-    if (_tab == 3) {
+    if ((_admin && _tab == 2) || (!_admin && _tab == 3)) {
       return [
         _section(
           'Morning sessions',
@@ -859,44 +863,14 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       ];
     }
     if (_admin && _tab == 1) {
+      final advisors = _activeAdvisors;
       return [
         _section(
           'Advisors',
-          _people('advisor')
-              .map(
-                (row) => _person(
-                  row,
-                  subtitle: row['status'] == 'inactive'
-                      ? '${row['email']?.toString() ?? ''} · Inactive'
-                      : null,
-                  onTap: () => _advisorDetails(row),
-                ),
-              )
+          advisors
+              .map((row) => _advisorCard(row, onTap: () => _advisorDetails(row)))
               .toList(),
         ),
-      ];
-    }
-    if (_admin && _tab == 2) {
-      return [
-        _section('Interns', [
-          for (final person in _people('user'))
-            _person(
-              person,
-              subtitle: [
-                if (_where('links', 'intern_id', person['id']).isEmpty)
-                  'Unassigned',
-                for (final link in _where('links', 'intern_id', person['id']))
-                  _name(link['advisor_id']),
-                for (final membership in _where(
-                  'memberships',
-                  'intern_id',
-                  person['id'],
-                ))
-                  if (_byId('groups', membership['group_id']) case final group?)
-                    group['name'].toString(),
-              ].join(' · '),
-            ),
-        ]),
       ];
     }
     if (_advisor && _tab == 1) {
@@ -1096,26 +1070,53 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
             )
           : null,
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
+        backgroundColor: Colors.white,
+        indicatorColor: AppTheme.cardLightBlue,
+        surfaceTintColor: Colors.transparent,
+        selectedIndex: _admin && _tab > 2 ? 0 : _tab,
         onDestinationSelected: (tab) => setState(() => _tab = tab),
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.people_outline),
-            label: _admin ? 'Advisors' : (_advisor ? 'Interns' : 'My Topics'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.groups_outlined),
-            label: _admin ? 'Interns' : 'Groups',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.calendar_month_outlined),
-            label: 'Sessions',
-          ),
-        ],
+        destinations: _admin
+            ? const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded, color: AppTheme.deepNavy),
+                  label: 'Home',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.people_outline),
+                  selectedIcon: Icon(
+                    Icons.people_rounded,
+                    color: AppTheme.deepNavy,
+                  ),
+                  label: 'Advisors',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.calendar_month_outlined),
+                  selectedIcon: Icon(
+                    Icons.calendar_month_rounded,
+                    color: AppTheme.deepNavy,
+                  ),
+                  label: 'Sessions',
+                ),
+              ]
+            : [
+                const NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  label: 'Home',
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.people_outline),
+                  label: _advisor ? 'Interns' : 'My Topics',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.groups_outlined),
+                  label: 'Groups',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.calendar_month_outlined),
+                  label: 'Sessions',
+                ),
+              ],
       ),
     );
   }
@@ -1164,6 +1165,389 @@ class _WorkspaceDetail extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
             children: content(),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({
+    required this.label,
+    required this.backgroundColor,
+    required this.textColor,
+  });
+
+  final String label;
+  final Color backgroundColor;
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: textColor,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _AdvisorDetailsScreen extends StatefulWidget {
+  const _AdvisorDetailsScreen({
+    required this.advisor,
+    required this.repository,
+    required this.reloadWorkspace,
+    required this.revision,
+    required this.role,
+    required this.userId,
+    required this.errorFormatter,
+    required this.sessionsForAdvisor,
+    required this.sessionTileBuilder,
+    required this.groupNameForUser,
+    required this.onScheduleSession,
+  });
+
+  final MorningRow advisor;
+  final MorningRepository repository;
+  final Future<void> Function() reloadWorkspace;
+  final ValueNotifier<int> revision;
+  final UserRole role;
+  final String userId;
+  final String Function(Object error) errorFormatter;
+  final List<MorningRow> Function() sessionsForAdvisor;
+  final Widget Function(MorningRow session) sessionTileBuilder;
+  final String? Function(Object? userId) groupNameForUser;
+  final VoidCallback onScheduleSession;
+
+  @override
+  State<_AdvisorDetailsScreen> createState() => _AdvisorDetailsScreenState();
+}
+
+class _AdvisorDetailsScreenState extends State<_AdvisorDetailsScreen> {
+  List<MorningRow> _assignedUsers = const [];
+  bool _loadingUsers = true;
+  String? _usersError;
+
+  String get _advisorId => widget.advisor['id']?.toString() ?? '';
+
+  String get _advisorName {
+    final fullName = (widget.advisor['full_name'] as String?)?.trim();
+    if (fullName != null && fullName.isNotEmpty) return fullName;
+    return widget.advisor['email']?.toString() ?? 'Advisor';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.revision.addListener(_onWorkspaceRevision);
+    unawaited(_loadAssignedUsers());
+  }
+
+  @override
+  void dispose() {
+    widget.revision.removeListener(_onWorkspaceRevision);
+    super.dispose();
+  }
+
+  void _onWorkspaceRevision() {
+    if (mounted) unawaited(_loadAssignedUsers(silent: true));
+  }
+
+  Future<void> _loadAssignedUsers({bool silent = false}) async {
+    if (!silent && mounted) {
+      setState(() {
+        _loadingUsers = true;
+        _usersError = null;
+      });
+    }
+    try {
+      final rows = await widget.repository.fetchUsersForAdvisor(_advisorId);
+      final seen = <Object?>{};
+      final unique = <MorningRow>[];
+      for (final row in rows) {
+        if (seen.add(row['id'])) {
+          unique.add(row);
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _assignedUsers = unique;
+          _loadingUsers = false;
+          _usersError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _loadingUsers = false;
+          _usersError = widget.errorFormatter(error);
+        });
+      }
+    }
+  }
+
+  Future<void> _refreshAll() async {
+    await Future.wait([widget.reloadWorkspace(), _loadAssignedUsers()]);
+  }
+
+  AppAuthProvider? _tryWatchAuth(BuildContext context) {
+    try {
+      return context.watch<AppAuthProvider>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = _tryWatchAuth(context);
+    if (auth != null &&
+        (!auth.isAuthenticated ||
+            auth.role != widget.role ||
+            auth.currentUserId != widget.userId)) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(
+          child: Text('This workspace is no longer available.'),
+        ),
+      );
+    }
+
+    final advisorEmail = widget.advisor['email']?.toString() ?? '';
+    final advisorPhone = widget.advisor['phone']?.toString() ?? '';
+    final advisorActive = widget.advisor['status'] == 'active';
+
+    return Scaffold(
+      appBar: AppBar(title: Text(_advisorName)),
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: null,
+        onPressed: widget.onScheduleSession,
+        icon: const Icon(Icons.event_available_outlined),
+        label: const Text('Schedule a Morning Session'),
+      ),
+      body: RefreshIndicator(
+        onRefresh: _refreshAll,
+        child: ValueListenableBuilder<int>(
+          valueListenable: widget.revision,
+          builder: (context, _, child) {
+            final sessions = widget.sessionsForAdvisor();
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+              children: [
+                Card(
+                  color: AppTheme.cardSoftBlue,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        StoredAvatar(
+                          radius: 28,
+                          photoPath: widget.advisor['photo_url'] as String?,
+                          backgroundColor: AppTheme.deepNavy,
+                          child: const Icon(
+                            Icons.person_outline,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _advisorName,
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              if (advisorEmail.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  advisorEmail,
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                              ],
+                              if (advisorPhone.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  advisorPhone,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  const _StatusChip(
+                                    label: 'Advisor',
+                                    backgroundColor: AppTheme.cardLightBlue,
+                                    textColor: AppTheme.navyBlue,
+                                  ),
+                                  _StatusChip(
+                                    label: advisorActive ? 'Active' : 'Inactive',
+                                    backgroundColor: advisorActive
+                                        ? AppTheme.completedGreenBg
+                                        : AppTheme.errorBg,
+                                    textColor: advisorActive
+                                        ? AppTheme.completedGreenText
+                                        : AppTheme.errorRed,
+                                  ),
+                                  _StatusChip(
+                                    label:
+                                        '${_assignedUsers.length} ${_assignedUsers.length == 1 ? 'user' : 'users'}',
+                                    backgroundColor: Colors.white,
+                                    textColor: AppTheme.primaryColor,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                  child: Text(
+                    'Assigned Users',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (_loadingUsers)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  )
+                else if (_usersError != null)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.error_outline,
+                        color: AppTheme.errorRed,
+                      ),
+                      title: Text(_usersError!),
+                      trailing: TextButton(
+                        onPressed: _loadAssignedUsers,
+                        child: const Text('Retry'),
+                      ),
+                    ),
+                  )
+                else if (_assignedUsers.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.people_outline,
+                            color: AppTheme.mutedText,
+                          ),
+                          SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'No users are currently assigned to this Advisor.',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  for (final user in _assignedUsers)
+                    _buildAssignedUserCard(context, user),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                  child: Text(
+                    'Morning sessions',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (sessions.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(18),
+                      child: Text('No records yet.'),
+                    ),
+                  )
+                else
+                  ...sessions.map(widget.sessionTileBuilder),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAssignedUserCard(BuildContext context, MorningRow user) {
+    final fullName = (user['full_name'] as String?)?.trim();
+    final displayName = (fullName != null && fullName.isNotEmpty)
+        ? fullName
+        : (user['email']?.toString() ?? 'User');
+    final email = user['email']?.toString() ?? '';
+    final phone = user['phone']?.toString() ?? '';
+    final isActive = user['status'] == 'active';
+    final groupName = widget.groupNameForUser(user['id']);
+
+    return Card(
+      child: ListTile(
+        leading: StoredAvatar(
+          photoPath: user['photo_url'] as String?,
+          backgroundColor: AppTheme.cardSoftBlue,
+          child: const Icon(Icons.person_outline, color: AppTheme.navyBlue),
+        ),
+        title: Text(
+          displayName,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (email.isNotEmpty) Text(email),
+            if (phone.isNotEmpty)
+              Text(phone, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                _StatusChip(
+                  label: isActive ? 'Active' : 'Inactive',
+                  backgroundColor: isActive
+                      ? AppTheme.completedGreenBg
+                      : AppTheme.errorBg,
+                  textColor: isActive
+                      ? AppTheme.completedGreenText
+                      : AppTheme.errorRed,
+                ),
+                if (groupName != null && groupName.isNotEmpty)
+                  _StatusChip(
+                    label: groupName,
+                    backgroundColor: AppTheme.cardLightBlue,
+                    textColor: AppTheme.navyBlue,
+                  ),
+              ],
+            ),
+          ],
+        ),
+        isThreeLine: email.isNotEmpty || phone.isNotEmpty,
+        trailing: Icon(
+          isActive ? Icons.check_circle_outline : Icons.pause_circle_outline,
+          color: isActive ? AppTheme.completedGreenText : AppTheme.mutedText,
         ),
       ),
     );

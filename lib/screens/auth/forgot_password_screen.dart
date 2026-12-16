@@ -26,7 +26,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   Future<void> _sendReset() async {
     final auth = context.read<AppAuthProvider>();
-    if (_submitting || auth.isLoading) return;
+    if (_submitting ||
+        auth.isLoading ||
+        (_emailSent && auth.resendCooldownSeconds > 0)) {
+      return;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _submitting = true);
     try {
@@ -54,6 +58,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AppAuthProvider>();
     final busy = _submitting || auth.isLoading;
+    final cooldown = auth.resendCooldownSeconds;
+    final canPress = !busy && (!_emailSent || cooldown == 0);
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundColor,
@@ -142,10 +148,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         const SizedBox(height: 20),
                         CustomButton(
                           buttontext: _emailSent
-                              ? 'Resend Reset Email'
+                              ? (cooldown > 0
+                                    ? 'Resend Reset Email (${cooldown}s)'
+                                    : 'Resend Reset Email')
                               : 'Send Reset Link',
                           isLoading: busy,
-                          onPressed: busy ? null : _sendReset,
+                          onPressed: canPress ? _sendReset : null,
                         ),
                         if (_emailSent) ...[
                           const SizedBox(height: 16),

@@ -112,6 +112,12 @@ void main() {
               }, 429);
             }
             final payload = jsonDecode(request.body) as Map;
+            if (payload['password'] == 'unconfirmed') {
+              return jsonResponse(request, {
+                'code': 'email_not_confirmed',
+                'msg': 'Email not confirmed',
+              }, 400);
+            }
             return payload['password'] == 'wrong-password'
                 ? jsonResponse(request, {
                     'code': 'invalid_credentials',
@@ -122,6 +128,8 @@ void main() {
             return signupReturnsSession
                 ? jsonResponse(request, sessionJson)
                 : jsonResponse(request, {...account});
+          case '/auth/v1/resend':
+            return jsonResponse(request, <String, dynamic>{});
           case '/auth/v1/logout':
             return http.Response('', 204);
           case '/rest/v1/rpc/complete_user_signup':
@@ -137,6 +145,16 @@ void main() {
           case '/rest/v1/profiles':
             final query = request.url.queryParameters;
             if (query['role'] == 'eq.advisor' && query['status'] == 'eq.active') {
+              final idFilter = query['id'];
+              if (idFilter != null && idFilter.startsWith('eq.')) {
+                final targetId = idFilter.substring(3);
+                return jsonResponse(
+                  request,
+                  activeAdvisorsResponse
+                      .where((row) => row['id'] == targetId)
+                      .toList(),
+                );
+              }
               return jsonResponse(request, activeAdvisorsResponse);
             }
             return jsonResponse(request, [
@@ -553,13 +571,136 @@ void main() {
       statusCode: '429',
       code: 'over_request_rate_limit',
     );
+    const notAuthorized = AuthException(
+      'Email address not authorized',
+      statusCode: '400',
+      code: 'email_address_not_authorized',
+    );
 
     final emailMsg = ErrorHandler.getMessage(emailRateLimit);
     final requestMsg = ErrorHandler.getMessage(requestRateLimit);
 
-    expect(emailMsg, contains('Email sending limit reached'));
-    expect(requestMsg, contains('Too many authentication requests'));
+    expect(
+      emailMsg,
+      'Email verification requests have reached their temporary limit. Please wait before trying again.',
+    );
+    expect(
+      requestMsg,
+      'Too many authentication requests were sent. Please wait a moment before trying again.',
+    );
     expect(emailMsg, isNot(equals(requestMsg)));
+    expect(
+      ErrorHandler.getMessage(notAuthorized),
+      contains('Configure Custom SMTP in Supabase'),
+    );
+  });
+
+  test('blocks signup before auth call if selected advisor is inactive and enforces resend cooldown', () async {
+    await provider.initialize();
+    requests.clear();
+
+    // Inactive/missing advisor must fail before sending any /auth/v1/signup email
+    expect(
+      await provider.registerNormalUser(
+        name: 'Student One',
+        email: 'account@example.invalid',
+        password: 'password123',
+        phone: '9876543210',
+        advisorId: '00000000-0000-0000-0000-000000000999',
+      ),
+      isFalse,
+    );
+    expect(
+      provider.errorMessage,
+      'The selected advisor is no longer active. Please select another advisor.',
+    );
+    expect(requests.where((r) => r.url.path == '/auth/v1/signup'), isEmpty);
+
+    // Concurrent duplicate signup calls send only 1 /auth/v1/signup
+    requests.clear();
+    signupReturnsSession = false;
+    final signupResults = await Future.wait([
+      provider.registerNormalUser(
+        name: 'Student One',
+        email: 'account@example.invalid',
+        password: 'password123',
+        phone: '9876543210',
+        advisorId: _advisorId,
+      ),
+      provider.registerNormalUser(
+        name: 'Student One',
+        email: 'account@example.invalid',
+        password: 'password123',
+        phone: '9876543210',
+        advisorId: _advisorId,
+      ),
+    ]);
+    expect(signupResults, [true, false]);
+    expect(requests.where((r) => r.url.path == '/auth/v1/signup'), hasLength(1));
+    expect(provider.resendCooldownSeconds, greaterThan(0));
+
+    // Immediate resend while cooldown active is blocked without calling /auth/v1/resend
+    expect(
+      await provider.resendConfirmationEmail('account@example.invalid'),
+      isFalse,
+    );
+    expect(provider.errorMessage, contains('Please wait'));
+    expect(requests.where((r) => r.url.path == '/auth/v1/resend'), isEmpty);
+  });
+
+  testWidgets('LoginScreen offers Resend Confirmation Email on email_not_confirmed', (
+    tester,
+  ) async {
+    await provider.initialize();
+    requests.clear();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppAuthProvider>.value(
+        value: provider,
+        child: const MaterialApp(home: LoginScreen()),
+      ),
+    );
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email Address'),
+      'account@example.invalid',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'unconfirmed',
+    );
+    await tester.tap(find.text('Login'));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump();
+      if (!provider.isLoading) break;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    await tester.pump();
+
+    expect(find.text('Confirm your email before signing in.'), findsOneWidget);
+    expect(find.text('Resend Confirmation Email'), findsOneWidget);
+
+    await tester.tap(find.text('Resend Confirmation Email'));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump();
+      if (!provider.isLoading) break;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    await tester.pump();
+
+    expect(requests.where((r) => r.url.path == '/auth/v1/resend'), hasLength(1));
+    expect(
+      find.textContaining('Resend Confirmation Email ('),
+      findsOneWidget,
+    );
+
+    // Advance fake clock past the 60s resend cooldown so timer finishes and button re-enables.
+    await tester.pump(const Duration(seconds: 61));
+    expect(find.text('Resend Confirmation Email'), findsOneWidget);
   });
 
   testWidgets('LoginScreen disables submit while busy and shows rate limit error', (
@@ -604,7 +745,7 @@ void main() {
     expect(requests.where((r) => r.url.path == '/auth/v1/token'), hasLength(1));
     expect(
       find.text(
-        'Too many authentication requests were sent to Supabase. Please wait a moment before trying again.',
+        'Too many authentication requests were sent. Please wait a moment before trying again.',
       ),
       findsOneWidget,
     );

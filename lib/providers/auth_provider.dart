@@ -33,7 +33,11 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _recoveringPassword = false;
   bool _awaitingConfirmation = false;
   bool _needsProfileCompletion = false;
+  bool _canResendConfirmation = false;
+  String? _pendingConfirmationEmail;
   String? _signupMessage;
+  Timer? _resendCooldownTimer;
+  int _resendCooldownSeconds = 0;
 
   UserModel? get userProfile => _profile;
   UserRole? get role => _profile?.role;
@@ -58,6 +62,9 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool get recoveringPassword => _recoveringPassword;
   bool get awaitingConfirmation => _awaitingConfirmation;
   bool get needsProfileCompletion => _needsProfileCompletion;
+  bool get canResendConfirmation => _canResendConfirmation;
+  String? get pendingConfirmationEmail => _pendingConfirmationEmail;
+  int get resendCooldownSeconds => _resendCooldownSeconds;
   String? get signupMessage => _signupMessage;
   String? get errorMessage => _error;
   String? get profileError => _profileError;
@@ -206,6 +213,25 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<List<AdvisorOption>> fetchActiveAdvisors() =>
       _service.fetchActiveAdvisors();
 
+  void _startResendCooldown([int seconds = 60]) {
+    _resendCooldownTimer?.cancel();
+    _resendCooldownSeconds = seconds;
+    _emit();
+    _resendCooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_disposed) {
+        timer.cancel();
+        return;
+      }
+      if (_resendCooldownSeconds <= 1) {
+        _resendCooldownSeconds = 0;
+        timer.cancel();
+      } else {
+        _resendCooldownSeconds--;
+      }
+      _emit();
+    });
+  }
+
   Future<bool> registerNormalUser({
     required String name,
     required String email,
@@ -214,11 +240,20 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     required String advisorId,
   }) => _run(() async {
     _awaitingConfirmation = false;
+    _canResendConfirmation = false;
+    _pendingConfirmationEmail = null;
     _signupMessage = null;
     _profileError = null;
 
     _handlingAuthTransition = true;
     try {
+      final advisorActive = await _service.isAdvisorActive(advisorId);
+      if (!advisorActive) {
+        throw Exception(
+          'The selected advisor is no longer active. Please select another advisor.',
+        );
+      }
+
       var hasActiveSession = _service.auth.currentSession != null;
       if (!_needsProfileCompletion || !hasActiveSession) {
         _needsProfileCompletion = true;
@@ -238,9 +273,12 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
           }
           if (response.session == null) {
             _awaitingConfirmation = true;
+            _canResendConfirmation = true;
+            _pendingConfirmationEmail = email.trim();
             _needsProfileCompletion = false;
             _signupMessage =
                 'Account created! Check your email to confirm your account, then log in.';
+            _startResendCooldown();
             return true;
           }
           _session = response.session;
@@ -268,6 +306,25 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     } finally {
       _handlingAuthTransition = false;
     }
+  });
+
+  Future<bool> resendConfirmationEmail(String email) => _run(() async {
+    if (_resendCooldownSeconds > 0) {
+      throw Exception(
+        'Please wait $_resendCooldownSeconds seconds before requesting another confirmation email.',
+      );
+    }
+    final targetEmail = email.trim();
+    if (targetEmail.isEmpty) {
+      throw Exception('Please enter your email address first.');
+    }
+    await _service.resendSignupConfirmation(targetEmail);
+    _pendingConfirmationEmail = targetEmail;
+    _canResendConfirmation = true;
+    _signupMessage =
+        'Confirmation email resent to $targetEmail. Please check your inbox and spam folder.';
+    _startResendCooldown();
+    return true;
   });
 
   Future<void> _clearSignupSession() async {
@@ -300,13 +357,23 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     _profileError = null;
     _signupMessage = null;
     _awaitingConfirmation = false;
+    _canResendConfirmation = false;
     _needsProfileCompletion = false;
     _handlingAuthTransition = true;
     try {
-      final response = await _service.auth.signInWithPassword(
-        email: email,
-        password: password,
-      );
+      late final AuthResponse response;
+      try {
+        response = await _service.auth.signInWithPassword(
+          email: email,
+          password: password,
+        );
+      } on AuthException catch (error) {
+        if (error.code == 'email_not_confirmed') {
+          _canResendConfirmation = true;
+          _pendingConfirmationEmail = email.trim();
+        }
+        rethrow;
+      }
       await _acceptSession(response.session, revalidate: true);
       if (!isAuthorized) {
         final message =
@@ -344,10 +411,16 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<bool> sendPasswordReset(String email) => _run(() async {
+    if (_resendCooldownSeconds > 0) {
+      throw Exception(
+        'Please wait $_resendCooldownSeconds seconds before requesting another email.',
+      );
+    }
     await _service.auth.resetPasswordForEmail(
       email,
       redirectTo: _service.redirectUrl,
     );
+    _startResendCooldown();
     return true;
   });
 
@@ -434,6 +507,7 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _resendCooldownTimer?.cancel();
     if (_subscription != null) WidgetsBinding.instance.removeObserver(this);
     unawaited(_subscription?.cancel());
     super.dispose();

@@ -80,6 +80,20 @@ class MorningRepository {
     return Map.fromEntries(rows);
   }
 
+  /// Dynamically fetches Normal Users (`role = user`) assigned to [advisorId]
+  /// via the `public.profiles.advisor_id` foreign key.
+  Future<List<MorningRow>> fetchUsersForAdvisor(String advisorId) async {
+    final rows = await _client
+        .from('profiles')
+        .select(
+          'id,email,full_name,phone,photo_url,role,advisor_id,status,created_at',
+        )
+        .eq('role', 'user')
+        .eq('advisor_id', advisorId)
+        .order('full_name', ascending: true);
+    return List<MorningRow>.from(rows);
+  }
+
   Future<void> command(String action, MorningRow args) async {
     await _client.rpc(
       'morning_command',

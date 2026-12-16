@@ -64,12 +64,35 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _resendConfirmation() async {
+    final auth = context.read<AppAuthProvider>();
+    if (_submitting || auth.isLoading || auth.resendCooldownSeconds > 0) {
+      return;
+    }
+    final email = _emailController.text.trim().isNotEmpty
+        ? _emailController.text.trim()
+        : (auth.pendingConfirmationEmail ?? '');
+    if (email.isEmpty) return;
+
+    setState(() => _submitting = true);
+    try {
+      await auth.resendConfirmationEmail(email);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AppAuthProvider>();
     final busy = _submitting || auth.isLoading || auth.isProfileLoading;
     final errorMessage = auth.errorMessage;
     final signupMessage = auth.signupMessage;
+    final cooldown = auth.resendCooldownSeconds;
+    final showResend =
+        auth.canResendConfirmation &&
+        (_emailController.text.trim().isNotEmpty ||
+            (auth.pendingConfirmationEmail?.isNotEmpty ?? false));
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundColor,
@@ -177,6 +200,26 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           const SizedBox(height: 16),
+                        ],
+                        if (showResend) ...[
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: (busy || cooldown > 0)
+                                  ? null
+                                  : _resendConfirmation,
+                              icon: const Icon(
+                                Icons.mark_email_unread_outlined,
+                                size: 18,
+                              ),
+                              label: Text(
+                                cooldown > 0
+                                    ? 'Resend Confirmation Email (${cooldown}s)'
+                                    : 'Resend Confirmation Email',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                         ],
                         TextFormField(
                           controller: _emailController,
