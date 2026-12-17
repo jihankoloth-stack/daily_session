@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
 import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/providers/auth_provider.dart';
@@ -363,12 +364,14 @@ class AdvisorGroupFormScreen extends StatefulWidget {
   const AdvisorGroupFormScreen({
     super.key,
     this.existingGroup,
+    this.initialAssignmentDate,
     required this.interns,
     required this.initialMemberActivities,
     required this.onSave,
   });
 
   final MorningRow? existingGroup;
+  final DateTime? initialAssignmentDate;
   final List<MorningRow> interns;
   final Map<String, MorningActivitySelection> initialMemberActivities;
   final Future<bool> Function(Map<String, dynamic> args) onSave;
@@ -380,21 +383,12 @@ class AdvisorGroupFormScreen extends StatefulWidget {
 class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
-  late final TextEditingController _codeController;
-  late final TextEditingController _dayController;
   final _searchController = TextEditingController();
   late final Set<String> _selectedInternIds;
   late final Map<String, MorningActivitySelection> _memberActivities;
+  DateTime? _selectedDate;
   bool _saving = false;
   String _searchQuery = '';
-
-  static const _dayPresets = [
-    'First Day',
-    'Second Day',
-    'Third Day',
-    'Fourth Day',
-    'Fifth Day',
-  ];
 
   @override
   void initState() {
@@ -402,12 +396,9 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
     _nameController = TextEditingController(
       text: widget.existingGroup?['name'] as String? ?? '',
     );
-    _codeController = TextEditingController(
-      text: widget.existingGroup?['code'] as String? ?? '',
-    );
-    _dayController = TextEditingController(
-      text: widget.existingGroup?['day_label'] as String? ?? '',
-    );
+    _selectedDate = widget.initialAssignmentDate != null
+        ? DateUtils.dateOnly(widget.initialAssignmentDate!)
+        : null;
     _selectedInternIds = widget.initialMemberActivities.keys.toSet();
     _memberActivities = Map<String, MorningActivitySelection>.from(
       widget.initialMemberActivities,
@@ -417,8 +408,6 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
   @override
   void dispose() {
     _nameController.dispose();
-    _codeController.dispose();
-    _dayController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -439,8 +428,12 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
     });
   }
 
+  String _formatDateKey(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
   Future<void> _submit() async {
     if (_saving || !(_formKey.currentState?.validate() ?? false)) return;
+    if (_selectedDate == null) return;
     setState(() => _saving = true);
     try {
       final membersPayload = _selectedInternIds.map((internId) {
@@ -456,10 +449,7 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
         if (widget.existingGroup?['id'] != null)
           'group_id': widget.existingGroup!['id'],
         'name': _nameController.text.trim(),
-        if (_codeController.text.trim().isNotEmpty)
-          'code': _codeController.text.trim(),
-        if (_dayController.text.trim().isNotEmpty)
-          'day_label': _dayController.text.trim(),
+        'session_date': _formatDateKey(_selectedDate!),
         'replace_members': true,
         'members': membersPayload,
       });
@@ -515,7 +505,7 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
                       enabled: !_saving,
                       decoration: const InputDecoration(
                         labelText: 'Group Name *',
-                        hintText: 'e.g., Group 1, Group 4',
+                        hintText: 'e.g., Group 1, Group 2, Group 3',
                         prefixIcon: Icon(Icons.groups_outlined),
                       ),
                       validator: (value) =>
@@ -524,43 +514,70 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
                           : null,
                     ),
                     const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _dayController,
-                      enabled: !_saving,
-                      decoration: const InputDecoration(
-                        labelText: 'Assigned Day (optional)',
-                        hintText: 'e.g., First Day, Monday',
-                        prefixIcon: Icon(Icons.today_outlined),
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        for (final day in _dayPresets)
-                          ChoiceChip(
-                            label: Text(day),
-                            selected: _dayController.text.trim() == day,
-                            onSelected: _saving
-                                ? null
-                                : (selected) {
-                                    setState(() {
-                                      _dayController.text = selected ? day : '';
-                                    });
-                                  },
+                    FormField<DateTime>(
+                      initialValue: _selectedDate,
+                      validator: (_) => _selectedDate == null
+                          ? 'Please select an assignment date'
+                          : null,
+                      builder: (field) => InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: _saving
+                            ? null
+                            : () async {
+                                final today = DateUtils.dateOnly(
+                                  DateTime.now().toUtc().add(
+                                    const Duration(hours: 5, minutes: 30),
+                                  ),
+                                );
+                                final initial =
+                                    _selectedDate != null &&
+                                        !_selectedDate!.isBefore(today)
+                                    ? _selectedDate!
+                                    : today;
+                                final firstDate =
+                                    _selectedDate != null &&
+                                        _selectedDate!.isBefore(today)
+                                    ? _selectedDate!
+                                    : today;
+                                final picked = await showDatePicker(
+                                  context: context,
+                                  initialDate: initial,
+                                  firstDate: firstDate,
+                                  lastDate: today.add(
+                                    const Duration(days: 365),
+                                  ),
+                                );
+                                if (picked != null && mounted) {
+                                  final dateOnly = DateUtils.dateOnly(picked);
+                                  setState(() => _selectedDate = dateOnly);
+                                  field.didChange(dateOnly);
+                                }
+                              },
+                        child: InputDecorator(
+                          decoration: InputDecoration(
+                            labelText: 'Assignment Date *',
+                            prefixIcon: const Icon(
+                              Icons.calendar_today_outlined,
+                            ),
+                            suffixIcon: const Icon(
+                              Icons.event_available_outlined,
+                            ),
+                            errorText: field.errorText,
                           ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _codeController,
-                      enabled: !_saving,
-                      decoration: const InputDecoration(
-                        labelText: 'Short Code (optional)',
-                        hintText: 'Auto-generated if left blank (e.g., G4)',
-                        prefixIcon: Icon(Icons.tag_outlined),
+                          child: Text(
+                            _selectedDate == null
+                                ? 'Select assignment date'
+                                : DateFormat('d MMMM y').format(_selectedDate!),
+                            style: TextStyle(
+                              color: _selectedDate == null
+                                  ? AppTheme.mutedText
+                                  : AppTheme.deepNavy,
+                              fontWeight: _selectedDate == null
+                                  ? FontWeight.w400
+                                  : FontWeight.w600,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -823,10 +840,12 @@ class AdvisorGroupDetailsScreen extends StatefulWidget {
     required this.runCommand,
     required this.confirmAction,
     required this.getGroupById,
+    this.getAssignedDateForGroup,
     required this.getAssignedInterns,
     required this.getMembershipsForGroup,
     required this.getInternById,
     required this.onAssignSession,
+    this.readOnly = false,
   });
 
   final String groupId;
@@ -838,10 +857,12 @@ class AdvisorGroupDetailsScreen extends StatefulWidget {
   final Future<bool> Function(String action, MorningRow args) runCommand;
   final Future<bool> Function(String title, String message) confirmAction;
   final MorningRow? Function(String id) getGroupById;
+  final DateTime? Function(String groupId)? getAssignedDateForGroup;
   final List<MorningRow> Function() getAssignedInterns;
   final List<MorningRow> Function(String groupId) getMembershipsForGroup;
   final MorningRow? Function(String internId) getInternById;
   final Future<void> Function(MorningRow group) onAssignSession;
+  final bool readOnly;
 
   @override
   State<AdvisorGroupDetailsScreen> createState() =>
@@ -863,6 +884,9 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
       MaterialPageRoute<bool>(
         builder: (_) => AdvisorGroupFormScreen(
           existingGroup: currentGroup,
+          initialAssignmentDate: widget.getAssignedDateForGroup?.call(
+            widget.groupId,
+          ),
           interns: widget.getAssignedInterns(),
           initialMemberActivities: initialActivities,
           onSave: (args) => widget.runCommand('save_group', args),
@@ -1004,36 +1028,44 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
         final assignedActivitiesCount = memberEntries
             .where((entry) => entry.membership['activity'] != null)
             .length;
+        final assignedDate = widget.getAssignedDateForGroup?.call(
+          widget.groupId,
+        );
+        final assignedDateLabel = assignedDate != null
+            ? 'Assigned Date: ${DateFormat('d MMMM y').format(assignedDate)}'
+            : 'Date not scheduled';
 
         return Scaffold(
           appBar: AppBar(
             title: Text(groupName),
-            actions: [
-              IconButton(
-                tooltip: 'Edit Group',
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: () => _openEditGroup(group),
-              ),
-              IconButton(
-                tooltip: 'Delete Group',
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () async {
-                  final ok = await widget.confirmAction(
-                    'Delete group',
-                    'Delete "$groupName" and remove its memberships?',
-                  );
-                  if (!ok || !mounted) return;
-                  if (await widget.runCommand('delete_group', {
-                        'group_id': widget.groupId,
-                      }) &&
-                      context.mounted) {
-                    Navigator.of(context).pop();
-                  }
-                },
-              ),
-            ],
+            actions: widget.readOnly
+                ? null
+                : [
+                    IconButton(
+                      tooltip: 'Edit Group',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () => _openEditGroup(group),
+                    ),
+                    IconButton(
+                      tooltip: 'Delete Group',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        final ok = await widget.confirmAction(
+                          'Delete group',
+                          'Delete "$groupName" and remove its memberships?',
+                        );
+                        if (!ok || !mounted) return;
+                        if (await widget.runCommand('delete_group', {
+                              'group_id': widget.groupId,
+                            }) &&
+                            context.mounted) {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                    ),
+                  ],
           ),
-          floatingActionButton: memberEntries.isEmpty
+          floatingActionButton: widget.readOnly || memberEntries.isEmpty
               ? null
               : FloatingActionButton.extended(
                   onPressed: () => widget.onAssignSession(group),
@@ -1116,6 +1148,14 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
                           runSpacing: 8,
                           children: [
                             AdvisorBadgeChip(
+                              label: assignedDateLabel,
+                              icon: Icons.calendar_today_outlined,
+                              backgroundColor: Colors.white.withValues(
+                                alpha: 0.16,
+                              ),
+                              textColor: Colors.white,
+                            ),
+                            AdvisorBadgeChip(
                               label:
                                   '${memberEntries.length} ${memberEntries.length == 1 ? 'Intern' : 'Interns'}',
                               icon: Icons.people_outline,
@@ -1158,18 +1198,25 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Tap an intern to assign or update their Morning Session activity.',
+                            widget.readOnly
+                                ? 'Read-only overview of interns and their assigned activities.'
+                                : 'Tap an intern to assign or update their Morning Session activity.',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => _addMemberToGroup(availableToAdd),
-                      icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                      label: const Text('Add'),
-                    ),
+                    if (!widget.readOnly) ...[
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () => _addMemberToGroup(availableToAdd),
+                        icon: const Icon(
+                          Icons.person_add_alt_1_outlined,
+                          size: 18,
+                        ),
+                        label: const Text('Add'),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -1191,16 +1238,20 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Add interns from your assigned list and assign a Morning Session activity to each.',
+                            widget.readOnly
+                                ? 'Use the Groups tab to add interns and assign activities.'
+                                : 'Add interns from your assigned list and assign a Morning Session activity to each.',
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
-                          const SizedBox(height: 14),
-                          ElevatedButton.icon(
-                            onPressed: () => _openEditGroup(group),
-                            icon: const Icon(Icons.group_add_outlined),
-                            label: const Text('Add Interns to Group'),
-                          ),
+                          if (!widget.readOnly) ...[
+                            const SizedBox(height: 14),
+                            ElevatedButton.icon(
+                              onPressed: () => _openEditGroup(group),
+                              icon: const Icon(Icons.group_add_outlined),
+                              label: const Text('Add Interns to Group'),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1233,8 +1284,12 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () =>
-            _selectActivityForMember(membership: membership, intern: intern),
+        onTap: widget.readOnly
+            ? null
+            : () => _selectActivityForMember(
+                membership: membership,
+                intern: intern,
+              ),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -1261,45 +1316,46 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
                       ),
                     ),
                   ),
-                  PopupMenuButton<String>(
-                    tooltip: 'Member options',
-                    onSelected: (action) {
-                      if (action == 'activity') {
-                        _selectActivityForMember(
-                          membership: membership,
-                          intern: intern,
-                        );
-                      } else if (action == 'remove') {
-                        _removeMember(intern);
-                      }
-                    },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(
-                        value: 'activity',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.assignment_outlined),
-                          title: Text('Change Activity'),
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'remove',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            Icons.person_remove_outlined,
-                            color: AppTheme.errorRed,
-                          ),
-                          title: Text(
-                            'Remove from Group',
-                            style: TextStyle(color: AppTheme.errorRed),
+                  if (!widget.readOnly)
+                    PopupMenuButton<String>(
+                      tooltip: 'Member options',
+                      onSelected: (action) {
+                        if (action == 'activity') {
+                          _selectActivityForMember(
+                            membership: membership,
+                            intern: intern,
+                          );
+                        } else if (action == 'remove') {
+                          _removeMember(intern);
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: 'activity',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.assignment_outlined),
+                            title: Text('Change Activity'),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
+                        PopupMenuItem(
+                          value: 'remove',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              Icons.person_remove_outlined,
+                              color: AppTheme.errorRed,
+                            ),
+                            title: Text(
+                              'Remove from Group',
+                              style: TextStyle(color: AppTheme.errorRed),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                 ],
               ),
               const SizedBox(height: 10),
@@ -1323,7 +1379,10 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
                 child: Row(
                   children: [
                     Icon(
-                      option?.icon ?? Icons.touch_app_outlined,
+                      option?.icon ??
+                          (widget.readOnly
+                              ? Icons.assignment_outlined
+                              : Icons.touch_app_outlined),
                       size: 18,
                       color: option != null
                           ? AppTheme.primaryColor
@@ -1337,7 +1396,9 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
                           Text(
                             option != null
                                 ? option.label
-                                : 'Tap to select Morning Session activity',
+                                : (widget.readOnly
+                                      ? 'Activity not assigned yet'
+                                      : 'Tap to select Morning Session activity'),
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 14,
@@ -1356,20 +1417,22 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
                         ],
                       ),
                     ),
-                    Text(
-                      option != null ? 'Change' : 'Select',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                    if (!widget.readOnly) ...[
+                      Text(
+                        option != null ? 'Change' : 'Select',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
                         color: AppTheme.primaryColor,
                       ),
-                    ),
-                    const SizedBox(width: 2),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: AppTheme.primaryColor,
-                    ),
+                    ],
                   ],
                 ),
               ),

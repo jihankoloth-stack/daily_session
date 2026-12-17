@@ -227,7 +227,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Scenario 1: Advisor header shows Advisor's name ONLY (no email clutter),
-      // 3 summary cards (including Assigned Interns = 30), and NO separate Assigned Interns list on Home
+      // 3 summary cards (including Assigned Interns = 30), and NO CRUD or Assigned Interns list on Home
       expect(find.text('Advisor Dashboard'), findsOneWidget);
       expect(find.text('Jihad'), findsOneWidget);
       expect(find.text('jihad@example.invalid'), findsNothing);
@@ -235,6 +235,8 @@ void main() {
       expect(find.text('30'), findsOneWidget);
       expect(find.text('View all (30)'), findsNothing);
       expect(find.text('Assigned Groups'), findsOneWidget);
+      expect(find.text('New'), findsNothing);
+      expect(find.text('Create Group'), findsNothing);
 
       // Scenario 7 (empty state first): Sessions tab shows honest empty state with action
       await tester.tap(find.widgetWithText(NavigationDestination, 'Sessions'));
@@ -260,7 +262,7 @@ void main() {
       expect(find.text('Jishnu'), findsOneWidget);
       expect(find.text('Nashmiya'), findsOneWidget);
 
-      // Scenario 3: Create Group 4 with multiple interns
+      // Scenario 3: Create Group 4 shows ONLY Group Name & Assignment Date (no Assign Day / Short Code)
       await tester.tap(find.widgetWithText(NavigationDestination, 'Groups'));
       await tester.pumpAndSettle();
       await tester.tap(
@@ -268,11 +270,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('Assigned Day (optional)'), findsNothing);
+      expect(find.text('Short Code (optional)'), findsNothing);
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text('Assignment Date *'), findsOneWidget);
+
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Group Name *'),
         'Group 4',
       );
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Fourth Day'));
+      await tester.tap(find.widgetWithText(TextButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Please select an assignment date'), findsOneWidget);
+
+      await tester.tap(find.text('Select assignment date'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
 
       final groupFormScrollable = verticalScrollable.last;
@@ -302,20 +315,24 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Group 4'), findsOneWidget);
-      expect(find.text('Date not scheduled'), findsOneWidget);
+      expect(find.text('Date not scheduled'), findsNothing);
+      expect(find.textContaining('Assigned Date: '), findsOneWidget);
       expect(find.text('3 interns'), findsOneWidget);
-      expect(find.text('Fourth Day'), findsOneWidget);
 
       // Scenario 4: Open Group 4, tap intern -> open activity list, assign distinct activities
       await tester.tap(find.text('Group 4'));
       await tester.pumpAndSettle();
 
       expect(find.byType(CheckboxListTile), findsNothing);
-      expect(find.text('Nashmiya'), findsOneWidget);
       expect(find.text('Jishnu'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Nashmiya'),
+        200,
+        scrollable: verticalScrollable.last,
+      );
+      expect(find.text('Nashmiya'), findsOneWidget);
 
       // Tap Nashmiya -> assign Quote of the Day
-      await tester.ensureVisible(find.text('Nashmiya'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Nashmiya'));
       await tester.pumpAndSettle();
@@ -357,8 +374,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Group 4'));
       await tester.pumpAndSettle();
-      expect(find.text('Quote of the Day'), findsOneWidget);
       expect(find.text('Topic Presentation'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Quote of the Day'),
+        200,
+        scrollable: verticalScrollable.last,
+      );
+      expect(find.text('Quote of the Day'), findsOneWidget);
 
       // Assign Morning Session directly from Group Details
       await tester.tap(find.text('Assign Session'));
@@ -412,7 +434,7 @@ void main() {
       await tester.tap(find.widgetWithText(ListTile, 'Nashmiya'));
       await tester.pumpAndSettle();
       expect(find.text('Individual Assignments'), findsOneWidget);
-      expect(find.text('Quote of the Day'), findsOneWidget);
+      expect(find.text('Quote of the Day'), findsWidgets);
       expect(find.text('Assign Topic'), findsNothing);
       expect(find.text('nashmiya@example.invalid'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -502,6 +524,27 @@ void main() {
       expect(find.text('Date not scheduled'), findsOneWidget);
       expect(find.text('ashmil@example.invalid'), findsNothing);
       expect(find.byIcon(Icons.calendar_today_outlined), findsWidgets);
+
+      // Tapping a group card on Home opens Read-Only Group Details (no CRUD / session assignment)
+      await tester.scrollUntilVisible(
+        find.text('Assigned Date: 18 December 2026'),
+        -200,
+        scrollable: listScrollable.last,
+      );
+      await tester.tap(find.text('Assigned Date: 18 December 2026'));
+      await tester.pumpAndSettle();
+      expect(find.text('Group Interns & Activities'), findsOneWidget);
+      expect(find.byTooltip('Edit Group'), findsNothing);
+      expect(find.byTooltip('Delete Group'), findsNothing);
+      expect(find.text('Assign Session'), findsNothing);
+      expect(find.text('Add'), findsNothing);
+      expect(find.text('Ashmil'), findsOneWidget);
+      expect(find.text('Host'), findsOneWidget);
+      await tester.tap(find.text('Ashmil'));
+      await tester.pumpAndSettle();
+      expect(find.text('Select Activity'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
   );
@@ -784,6 +827,45 @@ class _AdvisorStatefulRepository extends MorningRepository {
           });
         }
       }
+
+      if (args['session_date'] is String &&
+          (args['session_date'] as String).isNotEmpty) {
+        final sessionDate = args['session_date'] as String;
+        for (var i = 0; i < _assignments.length; i++) {
+          if (_assignments[i]['group_id'] == groupId &&
+              _assignments[i]['status'] == 'scheduled') {
+            _assignments[i] = {..._assignments[i], 'status': 'cancelled'};
+          }
+        }
+        final sessionId = 'session-${_idSeq++}';
+        final assignmentId = 'assign-${_idSeq++}';
+        _sessions.add({
+          'id': sessionId,
+          'advisor_id': 'advisor-jihad',
+          'session_date': sessionDate,
+          'status': 'scheduled',
+        });
+        _assignments.add({
+          'id': assignmentId,
+          'session_id': sessionId,
+          'advisor_id': 'advisor-jihad',
+          'group_id': groupId,
+          'group_name': args['name'],
+          'category': 'topic',
+          'content': 'Morning session activities for ${args['name']}',
+          'scheduled_time': '09:00:00',
+          'status': 'scheduled',
+        });
+        for (final m in _memberships.where((m) => m['group_id'] == groupId)) {
+          _participants.add({
+            'assignment_id': assignmentId,
+            'intern_id': m['intern_id'],
+            'activity': m['activity'],
+            'notes': m['activity_notes'],
+            'status': 'pending',
+          });
+        }
+      }
     } else if (action == 'set_member_activity') {
       final groupId = args['group_id'];
       final internId = args['intern_id'];
@@ -805,19 +887,58 @@ class _AdvisorStatefulRepository extends MorningRepository {
           'activity_notes': args['activity_notes'],
         });
       }
+      for (final a in _assignments.where(
+        (row) => row['group_id'] == groupId && row['status'] == 'scheduled',
+      )) {
+        final pIdx = _participants.indexWhere(
+          (p) => p['assignment_id'] == a['id'] && p['intern_id'] == internId,
+        );
+        if (pIdx >= 0) {
+          _participants[pIdx] = {
+            ..._participants[pIdx],
+            'activity': args['activity'],
+            'notes': args['activity_notes'],
+          };
+        } else {
+          _participants.add({
+            'assignment_id': a['id'],
+            'intern_id': internId,
+            'activity': args['activity'],
+            'notes': args['activity_notes'],
+            'status': 'pending',
+          });
+        }
+      }
+    } else if (action == 'delete_group') {
+      final groupId = args['group_id'];
+      _groups.removeWhere((g) => g['id'] == groupId);
+      _memberships.removeWhere((m) => m['group_id'] == groupId);
+      _assignments.removeWhere((a) => a['group_id'] == groupId);
     } else if (action == 'assign_group_session') {
       final groupId = args['group_id'] as String;
       final group = _groups.firstWhere((g) => g['id'] == groupId);
-      final sessionId = 'session-${_idSeq++}';
-      final assignmentId = 'assign-${_idSeq++}';
-      _sessions.add({
-        'id': sessionId,
-        'advisor_id': 'advisor-jihad',
-        'session_date': args['session_date'] ?? '2026-12-20',
-        'status': 'scheduled',
-        'day_label': args['day_label'] ?? group['day_label'],
-      });
-      _assignments.add({
+      final sessionDate = (args['session_date'] as String?) ?? '2026-12-20';
+      var session = _sessions
+          .where((s) => s['session_date'] == sessionDate && s['status'] == 'scheduled')
+          .firstOrNull;
+      if (session == null) {
+        session = {
+          'id': 'session-${_idSeq++}',
+          'advisor_id': 'advisor-jihad',
+          'session_date': sessionDate,
+          'status': 'scheduled',
+          'day_label': args['day_label'] ?? group['day_label'],
+        };
+        _sessions.add(session);
+      }
+      final sessionId = session['id'] as String;
+      final existingAssignIdx = _assignments.indexWhere(
+        (a) => a['session_id'] == sessionId && a['group_id'] == groupId,
+      );
+      final assignmentId = existingAssignIdx >= 0
+          ? _assignments[existingAssignIdx]['id'] as String
+          : 'assign-${_idSeq++}';
+      final assignRow = <String, dynamic>{
         'id': assignmentId,
         'session_id': sessionId,
         'advisor_id': 'advisor-jihad',
@@ -826,8 +947,15 @@ class _AdvisorStatefulRepository extends MorningRepository {
         'category': 'quote',
         'content': args['content'] ?? 'Morning session activities for ${group['name']}',
         'day_label': args['day_label'] ?? group['day_label'],
+        'scheduled_time': '09:00:00',
         'status': 'scheduled',
-      });
+      };
+      if (existingAssignIdx >= 0) {
+        _assignments[existingAssignIdx] = assignRow;
+      } else {
+        _assignments.add(assignRow);
+      }
+      _participants.removeWhere((p) => p['assignment_id'] == assignmentId);
       for (final m in _memberships.where((m) => m['group_id'] == groupId)) {
         _participants.add({
           'assignment_id': assignmentId,

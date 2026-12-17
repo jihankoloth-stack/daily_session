@@ -201,7 +201,8 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       if (action == 'assign_group_session' ||
           action == 'publish_group' ||
           action == 'set_member_activity' ||
-          action == 'schedule') {
+          action == 'schedule' ||
+          (action == 'save_group' && args['session_date'] != null)) {
         unawaited(_repository.triggerPushDispatch());
       }
       await _reload();
@@ -294,6 +295,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         MaterialPageRoute<bool>(
           builder: (_) => AdvisorGroupFormScreen(
             existingGroup: group,
+            initialAssignmentDate: groupId == null
+                ? null
+                : _assignedDateForGroup(groupId),
             interns: _advisorInterns,
             initialMemberActivities: initialActivities,
             onSave: (args) => _save('save_group', args),
@@ -729,7 +733,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     );
   }
 
-  Future<void> _groupDetails(MorningRow group) async {
+  Future<void> _groupDetails(MorningRow group, {bool readOnly = false}) async {
     final id = group['id']?.toString() ?? '';
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -743,12 +747,14 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
           runCommand: _save,
           confirmAction: _confirm,
           getGroupById: (groupId) => _byId('groups', groupId),
+          getAssignedDateForGroup: _assignedDateForGroup,
           getAssignedInterns: () => _advisorInterns,
           getMembershipsForGroup: (groupId) =>
               _where('memberships', 'group_id', groupId),
           getInternById: (internId) => _byId('people', internId),
           onAssignSession: (selectedGroup) =>
               _openAssignMorningSession(initialGroup: selectedGroup),
+          readOnly: readOnly,
         ),
       ),
     );
@@ -1312,7 +1318,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     return null;
   }
 
-  Widget _advisorGroupCard(MorningRow group) {
+  Widget _advisorGroupCard(MorningRow group, {bool readOnly = false}) {
     final groupId = group['id']?.toString() ?? '';
     final groupName = group['name']?.toString() ?? 'Group';
     final dayLabel = (group['day_label'] as String?)?.trim();
@@ -1336,7 +1342,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _groupDetails(group),
+        onTap: () => _groupDetails(group, readOnly: readOnly),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -1413,7 +1419,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                 const SizedBox(height: 8),
                 for (final item in memberRows)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
+                    padding: const EdgeInsets.only(bottom: 6),
                     child: Row(
                       children: [
                         const Icon(
@@ -1424,15 +1430,34 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            item.$2 == null
-                                ? item.$1
-                                : '${item.$1} — ${item.$2}',
-                            style: TextStyle(
+                            item.$1,
+                            style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: item.$2 == null
-                                  ? AppTheme.mutedText
-                                  : AppTheme.navyBlue,
+                              color: AppTheme.deepNavy,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: item.$2 != null
+                                ? AppTheme.cardSoftBlue
+                                : AppTheme.backgroundColor,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            item.$2 ?? 'Not assigned',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: item.$2 != null
+                                  ? AppTheme.primaryColor
+                                  : AppTheme.mutedText,
                             ),
                           ),
                         ),
@@ -1662,41 +1687,22 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Assigned Groups',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            TextButton.icon(
-              onPressed: _saving ? null : () => _editGroup(),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('New'),
-            ),
-          ],
+        child: Text(
+          'Assigned Groups',
+          style: Theme.of(context).textTheme.titleMedium,
         ),
       ),
       if (groups.isEmpty)
-        Card(
+        const Card(
           child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              children: [
-                const Text('No groups created yet.'),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: _saving ? null : () => _editGroup(),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Create Group'),
-                ),
-              ],
+            padding: EdgeInsets.all(18),
+            child: Text(
+              'No groups created yet. Use the Groups tab to create and manage groups.',
             ),
           ),
         )
       else
-        for (final group in groups) _advisorGroupCard(group),
+        for (final group in groups) _advisorGroupCard(group, readOnly: true),
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
         child: Row(
