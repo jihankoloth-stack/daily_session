@@ -7,6 +7,7 @@ import 'package:mini_project/core/theme/app_theme.dart';
 import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/providers/auth_provider.dart';
 import 'package:mini_project/screens/morning/advisor_morning_views.dart';
+import 'package:mini_project/screens/morning/evening_session_form_screen.dart';
 import 'package:mini_project/services/morning_push_service.dart';
 import 'package:mini_project/services/morning_repository.dart';
 import 'package:mini_project/widgets/stored_avatar.dart';
@@ -202,6 +203,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
           action == 'publish_group' ||
           action == 'set_member_activity' ||
           action == 'schedule' ||
+          action == 'confirm_replacement' ||
           (action == 'save_group' && args['session_date'] != null)) {
         unawaited(_repository.triggerPushDispatch());
       }
@@ -855,7 +857,18 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       MorningRow? participant,
       String dateKey,
       String activityLabel,
+      bool isOnLeave,
+      String? replacementBadge,
     })>[];
+
+    final ownLeaves = _rows('leaves')
+        .where((l) => l['intern_id'] == widget.userId && l['status'] == 'absent')
+        .map((l) => l['session_date']?.toString() ?? '')
+        .map((d) => d.length >= 10 ? d.substring(0, 10) : d)
+        .toSet();
+    final activeReplacements = _rows('replacements')
+        .where((r) => r['status'] == 'active')
+        .toList();
 
     for (final assignment in _rows('assignments')) {
       if (assignment['status'] == 'cancelled') continue;
@@ -870,22 +883,58 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         'assignment_id',
         assignment['id'],
       ).where((p) => p['intern_id'] == widget.userId).firstOrNull;
-      if (ownParticipant == null) continue;
+      if (ownParticipant != null) {
+        final activityKey =
+            (ownParticipant['activity'] as String?) ??
+            (assignment['category'] as String?);
+        final activityLabel = MorningActivityCatalog.labelFor(
+          activityKey,
+          fallback: 'Morning Activity',
+        );
+        final isAbsent = ownLeaves.contains(dateKey);
+        final rep = activeReplacements
+            .where(
+              (r) =>
+                  r['assignment_id'] == assignment['id'] &&
+                  r['original_intern_id'] == widget.userId,
+            )
+            .firstOrNull;
+        userEntries.add((
+          assignment: assignment,
+          session: session,
+          participant: ownParticipant,
+          dateKey: dateKey,
+          activityLabel: activityLabel,
+          isOnLeave: isAbsent,
+          replacementBadge: rep != null
+              ? 'On Leave · Reassigned to ${_name(rep['replacement_intern_id'])}'
+              : (isAbsent ? 'On Leave' : null),
+        ));
+      }
 
-      final activityKey =
-          (ownParticipant['activity'] as String?) ??
-          (assignment['category'] as String?);
-      final activityLabel = MorningActivityCatalog.labelFor(
-        activityKey,
-        fallback: 'Morning Activity',
-      );
-      userEntries.add((
-        assignment: assignment,
-        session: session,
-        participant: ownParticipant,
-        dateKey: dateKey,
-        activityLabel: activityLabel,
-      ));
+      final myReplacement = activeReplacements
+          .where(
+            (r) =>
+                r['assignment_id'] == assignment['id'] &&
+                r['replacement_intern_id'] == widget.userId,
+          )
+          .firstOrNull;
+      if (myReplacement != null) {
+        final repActivityLabel = MorningActivityCatalog.labelFor(
+          myReplacement['activity']?.toString(),
+          fallback: 'Morning Activity',
+        );
+        userEntries.add((
+          assignment: assignment,
+          session: session,
+          participant: null,
+          dateKey: dateKey,
+          activityLabel: repActivityLabel,
+          isOnLeave: false,
+          replacementBadge:
+              'Replacement · Originally assigned to ${_name(myReplacement['original_intern_id'])}',
+        ));
+      }
     }
 
     userEntries.sort((a, b) => a.dateKey.compareTo(b.dateKey));
@@ -900,6 +949,8 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       MorningRow? participant,
       String dateKey,
       String activityLabel,
+      bool isOnLeave,
+      String? replacementBadge,
     }) item) {
       final isHighlighted =
           _highlightedAssignmentId != null &&
@@ -965,7 +1016,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
               ),
               const SizedBox(height: 6),
               Text(
-                dayLabel.isNotEmpty
+                item.replacementBadge != null
+                    ? item.replacementBadge!
+                    : dayLabel.isNotEmpty
                     ? '$groupName · $dayLabel · ${_date(item.dateKey)}'
                     : '$groupName · ${_date(item.dateKey)}',
                 style: TextStyle(
@@ -1081,7 +1134,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                         ),
                       ),
                       subtitle: Text(
-                        '${item.assignment['group_name'] ?? 'Group'} · ${_date(item.dateKey)}',
+                        item.replacementBadge != null
+                            ? '${item.assignment['group_name'] ?? 'Group'} · ${item.replacementBadge}'
+                            : '${item.assignment['group_name'] ?? 'Group'} · ${_date(item.dateKey)}',
                       ),
                       trailing: AdvisorBadgeChip(
                         label: _date(item.dateKey),
@@ -1505,6 +1560,29 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     final assignmentId = assignment['id']?.toString() ?? '';
     final session = _byId('sessions', assignment['session_id']);
     final participants = _where('participants', 'assignment_id', assignmentId);
+    final rawDate = session?['session_date']?.toString() ?? '';
+    final dateKey = rawDate.length >= 10 ? rawDate.substring(0, 10) : '';
+    final absentIds = dateKey.isEmpty
+        ? const <String>{}
+        : _rows('leaves')
+              .where(
+                (l) =>
+                    l['status'] == 'absent' &&
+                    (l['session_date']?.toString() ?? '').startsWith(dateKey),
+              )
+              .map((l) => l['intern_id']?.toString())
+              .whereType<String>()
+              .toSet();
+    final activeReps = _where(
+      'replacements',
+      'assignment_id',
+      assignmentId,
+    ).where((r) => r['status'] == 'active').toList();
+    final repByOrig = <String, MorningRow>{
+      for (final r in activeReps)
+        if (r['original_intern_id'] != null)
+          r['original_intern_id'].toString(): r,
+    };
     final status =
         (assignment['status'] as String?) ??
         (session?['status'] as String?) ??
@@ -1528,10 +1606,21 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
               userId: widget.userId,
               reloadWorkspace: _reload,
               runCommand: _save,
+              confirmAction: _confirm,
               getAssignmentById: (id) => _byId('assignments', id),
               getSessionById: (id) => _byId('sessions', id),
               getParticipantsForAssignment: (id) =>
                   _where('participants', 'assignment_id', id),
+              getLeavesForDate: (date) => _rows('leaves')
+                  .where(
+                    (l) => (l['session_date']?.toString() ?? '').startsWith(
+                      date,
+                    ),
+                  )
+                  .toList(),
+              getReplacementsForAssignment: (id) =>
+                  _where('replacements', 'assignment_id', id),
+              suggestReplacement: _repository.suggestReplacement,
               getInternById: (id) => _byId('people', id),
               getGroupById: (id) => _byId('groups', id),
               formatDate: _date,
@@ -1613,32 +1702,53 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                 const Divider(height: 1),
                 const SizedBox(height: 8),
                 for (final p in participants)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
-                      children: [
-                        Icon(
-                          p['status'] == 'completed'
-                              ? Icons.check_circle_rounded
-                              : Icons.circle_outlined,
-                          size: 14,
-                          color: p['status'] == 'completed'
-                              ? AppTheme.completedGreenText
-                              : AppTheme.primaryColor,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '${_name(p['intern_id'])} – ${MorningActivityCatalog.labelFor((p['activity'] as String?) ?? (assignment['category'] as String?))}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.navyBlue,
+                  Builder(
+                    builder: (context) {
+                      final internId = p['intern_id']?.toString() ?? '';
+                      final isAbsent = absentIds.contains(internId);
+                      final rep = repByOrig[internId];
+                      final actLabel = MorningActivityCatalog.labelFor(
+                        (p['activity'] as String?) ??
+                            (assignment['category'] as String?),
+                      );
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: [
+                            Icon(
+                              isAbsent
+                                  ? Icons.event_busy_outlined
+                                  : p['status'] == 'completed'
+                                  ? Icons.check_circle_rounded
+                                  : Icons.circle_outlined,
+                              size: 14,
+                              color: isAbsent
+                                  ? AppTheme.errorRed
+                                  : p['status'] == 'completed'
+                                  ? AppTheme.completedGreenText
+                                  : AppTheme.primaryColor,
                             ),
-                          ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                isAbsent
+                                    ? (rep != null
+                                          ? '${_name(p['intern_id'])} (On Leave) → ${_name(rep['replacement_intern_id'])} – $actLabel'
+                                          : '${_name(p['intern_id'])} – $actLabel (On Leave)')
+                                    : '${_name(p['intern_id'])} – $actLabel',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: isAbsent
+                                      ? AppTheme.errorRed
+                                      : AppTheme.navyBlue,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
               ],
             ],
@@ -1823,20 +1933,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'My Groups (${groups.length})',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            ElevatedButton.icon(
-              onPressed: _saving ? null : () => _editGroup(),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Create Group'),
-            ),
-          ],
+        child: Text(
+          'My Groups (${groups.length})',
+          style: Theme.of(context).textTheme.titleLarge,
         ),
       ),
       if (groups.isEmpty)
@@ -1857,15 +1956,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Create a group to organize interns for Morning Sessions and assign each intern a specific activity.',
+                  'Tap Create group below to organize interns for Morning Sessions and assign each intern a specific activity.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 14),
-                ElevatedButton.icon(
-                  onPressed: _saving ? null : () => _editGroup(),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Create Group'),
                 ),
               ],
             ),
@@ -2111,24 +2204,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Morning Sessions',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            ElevatedButton.icon(
-              onPressed: _saving
-                  ? null
-                  : () => _openAssignMorningSession(
-                        initialDate: _selectedScheduleDate,
-                      ),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Assign Session'),
-            ),
-          ],
+        child: Text(
+          'Morning Sessions',
+          style: Theme.of(context).textTheme.titleLarge,
         ),
       ),
       _buildAdvisorCalendarCard(countByDate),
@@ -2151,19 +2229,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Pick a date on the calendar and assign one or more groups to schedule Morning Session activities.',
+                  'Pick a date on the calendar and tap Assign session below to schedule Morning Session activities.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 14),
-                ElevatedButton.icon(
-                  onPressed: _saving
-                      ? null
-                      : () => _openAssignMorningSession(
-                            initialDate: _selectedScheduleDate,
-                          ),
-                  icon: const Icon(Icons.event_available_outlined),
-                  label: const Text('Assign Morning Session'),
                 ),
               ],
             ),
@@ -2172,24 +2240,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       else ...[
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Schedule for ${_date(selectedKey)}',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              TextButton.icon(
-                onPressed: _saving
-                    ? null
-                    : () => _openAssignMorningSession(
-                          initialDate: _selectedScheduleDate,
-                        ),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Add Group'),
-              ),
-            ],
+          child: Text(
+            'Schedule for ${_date(selectedKey)}',
+            style: Theme.of(context).textTheme.titleMedium,
           ),
         ),
         for (final session in selectedPendingSessions)
@@ -2228,16 +2281,8 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'No groups scheduled on ${_date(selectedKey)}.',
+                      'No groups scheduled on ${_date(selectedKey)}. Tap Assign session below to add a group.',
                     ),
-                  ),
-                  TextButton(
-                    onPressed: _saving
-                        ? null
-                        : () => _openAssignMorningSession(
-                              initialDate: _selectedScheduleDate,
-                            ),
-                    child: const Text('Schedule'),
                   ),
                 ],
               ),
@@ -2292,9 +2337,205 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     ];
   }
 
+  Future<void> _openEveningTopicForm([MorningRow? existing]) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => EveningSessionFormScreen(
+          existingTopic: existing,
+          onSave: ({String? id, required String topic, required String scheduledDate}) async {
+            if (_saving) return false;
+            setState(() => _saving = true);
+            try {
+              if (id == null) {
+                await _repository.createEveningTopic(
+                  topic: topic,
+                  scheduledDate: scheduledDate,
+                );
+              } else {
+                await _repository.updateEveningTopic(
+                  id: id,
+                  topic: topic,
+                  scheduledDate: scheduledDate,
+                );
+              }
+              await _reload();
+              return true;
+            } catch (error) {
+              if (mounted) _message(_errorText(error));
+              return false;
+            } finally {
+              if (mounted) setState(() => _saving = false);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteEveningTopic(MorningRow topicRow) async {
+    final topicText = topicRow['topic']?.toString() ?? 'this topic';
+    final ok = await _confirm(
+      'Delete Evening Session Topic',
+      'Delete "$topicText"?',
+    );
+    if (!ok || !mounted || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await _repository.deleteEveningTopic(topicRow['id'].toString());
+      await _reload();
+    } catch (error) {
+      if (mounted) _message(_errorText(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  List<Widget> _adminEveningSessionTab() {
+    final topics = _rows('evening_topics').toList()
+      ..sort((a, b) {
+        final da = a['scheduled_date']?.toString() ?? '';
+        final db = b['scheduled_date']?.toString() ?? '';
+        final byDate = da.compareTo(db);
+        if (byDate != 0) return byDate;
+        final ca = a['created_at']?.toString() ?? '';
+        final cb = b['created_at']?.toString() ?? '';
+        return ca.compareTo(cb);
+      });
+
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+        child: Text(
+          'Evening Session',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+      ),
+      if (topics.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.nights_stay_outlined,
+                  size: 40,
+                  color: AppTheme.primaryColor,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'No Evening Session Topics Yet',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Tap Add Evening Session below to add English-speaking topics and dates.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        )
+      else
+        for (final row in topics)
+          Builder(
+            builder: (context) {
+              final rawDate = row['scheduled_date']?.toString() ?? '';
+              final parsed = DateTime.tryParse(rawDate);
+              final dateText = parsed != null
+                  ? DateFormat('MMMM d, y').format(parsed)
+                  : rawDate;
+              final topicText = row['topic']?.toString() ?? '';
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.calendar_today_outlined,
+                                  size: 14,
+                                  color: AppTheme.primaryColor,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  dateText,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.primaryColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              topicText,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.deepNavy,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Topic options',
+                        onSelected: (value) {
+                          if (value == 'edit') {
+                            _openEveningTopicForm(row);
+                          } else if (value == 'delete') {
+                            _deleteEveningTopic(row);
+                          }
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(
+                            value: 'edit',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(Icons.edit_outlined),
+                              title: Text('Edit'),
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(
+                                Icons.delete_outline,
+                                color: AppTheme.errorRed,
+                              ),
+                              title: Text(
+                                'Delete',
+                                style: TextStyle(color: AppTheme.errorRed),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+    ];
+  }
+
   List<Widget> _content() {
     if (_tab == 0) return _home();
     if (_advisor && _tab == 3) return _advisorSessionsTab();
+    if (_admin && _tab == 3) return _adminEveningSessionTab();
     if (_admin && _tab == 2) {
       return [
         _section(
@@ -2496,7 +2737,13 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                 ],
               ),
             ),
-      floatingActionButton: _advisor && _tab == 2
+      floatingActionButton: _admin && (_tab == 0 || _tab == 3)
+          ? FloatingActionButton.extended(
+              onPressed: _saving ? null : () => _openEveningTopicForm(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add Evening Session'),
+            )
+          : _advisor && _tab == 2
           ? FloatingActionButton.extended(
               onPressed: _saving ? null : () => _editGroup(),
               icon: const Icon(Icons.add),
@@ -2504,7 +2751,11 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
             )
           : _advisor && _tab == 3
           ? FloatingActionButton.extended(
-              onPressed: _saving ? null : () => _openAssignMorningSession(),
+              onPressed: _saving
+                  ? null
+                  : () => _openAssignMorningSession(
+                        initialDate: _selectedScheduleDate,
+                      ),
               icon: const Icon(Icons.event_available_outlined),
               label: const Text('Assign session'),
             )
@@ -2513,7 +2764,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         backgroundColor: Colors.white,
         indicatorColor: AppTheme.cardLightBlue,
         surfaceTintColor: Colors.transparent,
-        selectedIndex: _admin && _tab > 2 ? 0 : _tab,
+        selectedIndex: _admin && _tab > 3 ? 0 : _tab,
         onDestinationSelected: (tab) => setState(() => _tab = tab),
         destinations: _admin
             ? const [
@@ -2537,6 +2788,14 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                     color: AppTheme.deepNavy,
                   ),
                   label: 'Sessions',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.nights_stay_outlined),
+                  selectedIcon: Icon(
+                    Icons.nights_stay_rounded,
+                    color: AppTheme.deepNavy,
+                  ),
+                  label: 'Evening Session',
                 ),
               ]
             : [

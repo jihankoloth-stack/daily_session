@@ -107,8 +107,8 @@ void main() {
       expect(find.text(dashboard), findsOneWidget);
 
       if (role == UserRole.admin) {
-        // Admin has exactly 3 tabs: Home, Advisors, Sessions (no Interns tab).
-        expect(find.byType(NavigationDestination), findsNWidgets(3));
+        // Admin has 4 tabs: Home, Advisors, Sessions, Evening Session (no Interns tab).
+        expect(find.byType(NavigationDestination), findsNWidgets(4));
         expect(
           find.widgetWithText(NavigationDestination, 'Home'),
           findsOneWidget,
@@ -119,6 +119,10 @@ void main() {
         );
         expect(
           find.widgetWithText(NavigationDestination, 'Sessions'),
+          findsOneWidget,
+        );
+        expect(
+          find.widgetWithText(NavigationDestination, 'Evening Session'),
           findsOneWidget,
         );
         expect(
@@ -238,11 +242,14 @@ void main() {
       expect(find.text('New'), findsNothing);
       expect(find.text('Create Group'), findsNothing);
 
-      // Scenario 7 (empty state first): Sessions tab shows honest empty state with action
+      // Scenario 7 (empty state first): Sessions tab keeps only bottom Assign session FAB (no top duplicate button)
       await tester.tap(find.widgetWithText(NavigationDestination, 'Sessions'));
       await tester.pumpAndSettle();
       expect(find.text('No Morning Sessions Assigned Yet'), findsOneWidget);
-      expect(find.text('Assign Morning Session'), findsOneWidget);
+      expect(find.text('Assign Session'), findsNothing);
+      expect(find.text('Assign Morning Session'), findsNothing);
+      expect(find.byType(FloatingActionButton), findsOneWidget);
+      expect(find.text('Assign session'), findsOneWidget);
 
       // Scenario 2: Interns tab displays all 30 assigned interns (scrollable list)
       await tester.tap(find.widgetWithText(NavigationDestination, 'Interns'));
@@ -262,12 +269,12 @@ void main() {
       expect(find.text('Jishnu'), findsOneWidget);
       expect(find.text('Nashmiya'), findsOneWidget);
 
-      // Scenario 3: Create Group 4 shows ONLY Group Name & Assignment Date (no Assign Day / Short Code)
+      // Scenario 3: Groups tab keeps only bottom Create group FAB (no top duplicate button)
       await tester.tap(find.widgetWithText(NavigationDestination, 'Groups'));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(ElevatedButton, 'Create Group').first,
-      );
+      expect(find.text('Create Group'), findsNothing);
+      expect(find.byType(FloatingActionButton), findsOneWidget);
+      await tester.tap(find.byType(FloatingActionButton));
       await tester.pumpAndSettle();
 
       expect(find.text('Assigned Day (optional)'), findsNothing);
@@ -548,6 +555,513 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Advisor marks intern On Leave, confirms next-group rotation replacement, and can cancel replacement',
+    (tester) async {
+      final istNow = DateTime.now().toUtc().add(
+        const Duration(hours: 5, minutes: 30),
+      );
+      final today = DateUtils.dateOnly(istNow);
+      final todayKey =
+          '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+
+      final repo = _LeaveReplacementRepository(todayKey: todayKey);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MorningWorkspace(
+            role: UserRole.advisor,
+            userId: 'advisor-jihad',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Sessions'));
+      await tester.pumpAndSettle();
+      final scrollable = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Shamily – Host'),
+        200,
+        scrollable: scrollable.last,
+      );
+      await tester.ensureVisible(find.text('Group 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Group 1'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Shamily'), findsOneWidget);
+      expect(find.text('Host'), findsOneWidget);
+      expect(find.text('Present'), findsWidgets);
+
+      // Mark Shamily On Leave
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Mark On Leave').first);
+      await tester.pumpAndSettle();
+      expect(find.text('On Leave'), findsOneWidget);
+      expect(find.text('Find Replacement'), findsOneWidget);
+
+      // Open replacement review sheet -> suggested candidate from Group 2 (Muhammed)
+      await tester.tap(find.text('Find Replacement'));
+      await tester.pumpAndSettle();
+      expect(find.text('Review & Confirm Replacement'), findsOneWidget);
+      expect(
+        find.text('Host – Originally assigned to Shamily'),
+        findsOneWidget,
+      );
+      expect(find.text('Suggested by Next-Group Rotation'), findsOneWidget);
+      expect(find.text('Muhammed · Group 2'), findsOneWidget);
+
+      await tester.tap(find.text('Confirm Replacement'));
+      await tester.pumpAndSettle();
+
+      expect(repo.pushDispatchCalls, greaterThanOrEqualTo(1));
+      expect(find.text('Active Leave Replacements'), findsOneWidget);
+      expect(
+        find.text('Host – Originally assigned to Shamily'),
+        findsOneWidget,
+      );
+      expect(find.text('Replacement: Muhammed (Group 2)'), findsOneWidget);
+      expect(find.text('Replacement: Muhammed'), findsOneWidget);
+
+      // Original membership remains preserved in repository
+      expect(
+        repo.memberships.any(
+          (m) =>
+              m['group_id'] == 'g-1' &&
+              m['intern_id'] == 'intern-shamily' &&
+              m['activity'] == 'host',
+        ),
+        isTrue,
+      );
+
+      // Cancel replacement via confirmation dialog
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      await tester.pumpAndSettle();
+      expect(find.text('Active Leave Replacements'), findsNothing);
+      expect(find.text('Find Replacement'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Replacement intern sees reassigned activity on Intern Home Dashboard',
+    (tester) async {
+      final istNow = DateTime.now().toUtc().add(
+        const Duration(hours: 5, minutes: 30),
+      );
+      final today = DateUtils.dateOnly(istNow);
+      final todayKey =
+          '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+
+      final repo = _LeaveReplacementRepository(
+        todayKey: todayKey,
+        seedActiveReplacement: true,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MorningWorkspace(
+            role: UserRole.user,
+            userId: 'intern-muhammed',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Intern Dashboard'), findsOneWidget);
+      expect(find.text("Today's Activity"), findsOneWidget);
+      expect(find.text('Host'), findsOneWidget);
+      expect(
+        find.text('Replacement · Originally assigned to Shamily'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Admin Evening Session topic management: Home FAB, 2-field form, sorted list, edit, and delete',
+    (tester) async {
+      final repo = _AdminEveningTopicRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MorningWorkspace(
+            role: UserRole.admin,
+            userId: 'admin-1',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Admin Home displays Add Evening Session FAB
+      expect(find.text('Admin Dashboard'), findsOneWidget);
+      expect(
+        find.widgetWithText(FloatingActionButton, 'Add Evening Session'),
+        findsOneWidget,
+      );
+
+      // 2. Tap FAB -> opens Add Evening Session form containing ONLY Topic and Date
+      await tester.tap(
+        find.widgetWithText(FloatingActionButton, 'Add Evening Session'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Topic *'), findsOneWidget);
+      expect(find.text('Date *'), findsOneWidget);
+      expect(find.byType(TextFormField), findsOneWidget);
+      expect(find.text('Group'), findsNothing);
+      expect(find.text('Duration'), findsNothing);
+
+      // Validate required fields then submit
+      await tester.tap(find.text('Save Topic'));
+      await tester.pumpAndSettle();
+      expect(find.text('Please enter an evening session topic'), findsOneWidget);
+      expect(find.text('Please select a date'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Topic *'),
+        'Importance of Teamwork',
+      );
+      await tester.tap(find.text('Select date'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Topic'));
+      await tester.pumpAndSettle();
+
+      // 3. Open Evening Session bottom navigation tab -> sorted by scheduled_date
+      await tester.tap(
+        find.widgetWithText(NavigationDestination, 'Evening Session'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Importance of Teamwork'), findsOneWidget);
+      expect(
+        find.text('How Technology Changes Our Daily Life'),
+        findsOneWidget,
+      );
+      expect(find.text('January 5, 2027'), findsOneWidget);
+      expect(find.text('March 15, 2027'), findsOneWidget);
+
+      // Verify March 15, 2027 appears after January 5, 2027
+      final janY = tester.getTopLeft(find.text('January 5, 2027')).dy;
+      final marY = tester.getTopLeft(find.text('March 15, 2027')).dy;
+      expect(janY, lessThan(marY));
+
+      // 4. Edit existing topic
+      await tester.tap(find.byTooltip('Topic options').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Evening Session'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Topic *'),
+        'What is your opinion about Corporate Life and Normal Life?',
+      );
+      await tester.tap(find.text('Update Topic'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('What is your opinion about Corporate Life and Normal Life?'),
+        findsOneWidget,
+      );
+
+      // 5. Delete topic
+      await tester.tap(find.byTooltip('Topic options').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Is Teamwork More Important Than Individual Talent?'),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _AdminEveningTopicRepository extends MorningRepository {
+  final List<MorningRow> _eveningTopics = [
+    {
+      'id': 'ev-2',
+      'topic': 'Is Teamwork More Important Than Individual Talent?',
+      'scheduled_date': '2027-03-15',
+      'created_at': '2026-12-17T10:01:00Z',
+    },
+    {
+      'id': 'ev-1',
+      'topic': 'How Technology Changes Our Daily Life',
+      'scheduled_date': '2027-01-05',
+      'created_at': '2026-12-17T10:00:00Z',
+    },
+  ];
+  int _seq = 3;
+
+  @override
+  Stream<void> watch(String userId) => const Stream.empty();
+
+  @override
+  Future<Map<String, List<MorningRow>>> load(String role) async => {
+    'people': [
+      {
+        'id': 'advisor-one',
+        'role': 'advisor',
+        'status': 'active',
+        'full_name': 'Advisor One',
+      },
+    ],
+    'sessions': const [],
+    'evening_topics': List<MorningRow>.from(_eveningTopics),
+  };
+
+  @override
+  Future<void> createEveningTopic({
+    required String topic,
+    required String scheduledDate,
+  }) async {
+    _eveningTopics.add({
+      'id': 'ev-${_seq++}',
+      'topic': topic,
+      'scheduled_date': scheduledDate,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
+  @override
+  Future<void> updateEveningTopic({
+    required String id,
+    required String topic,
+    required String scheduledDate,
+  }) async {
+    final idx = _eveningTopics.indexWhere((row) => row['id'] == id);
+    if (idx >= 0) {
+      _eveningTopics[idx] = {
+        ..._eveningTopics[idx],
+        'topic': topic,
+        'scheduled_date': scheduledDate,
+      };
+    }
+  }
+
+  @override
+  Future<void> deleteEveningTopic(String id) async {
+    _eveningTopics.removeWhere((row) => row['id'] == id);
+  }
+}
+
+class _LeaveReplacementRepository extends MorningRepository {
+  _LeaveReplacementRepository({
+    required this.todayKey,
+    this.seedActiveReplacement = false,
+  }) {
+    if (seedActiveReplacement) {
+      _leaves.add({
+        'id': 'leave-1',
+        'advisor_id': 'advisor-jihad',
+        'session_date': todayKey,
+        'intern_id': 'intern-shamily',
+        'status': 'absent',
+      });
+      _replacements.add({
+        'id': 'rep-1',
+        'advisor_id': 'advisor-jihad',
+        'session_id': 's-today',
+        'assignment_id': 'a-1',
+        'session_date': todayKey,
+        'source_group_id': 'g-1',
+        'replacement_group_id': 'g-2',
+        'original_intern_id': 'intern-shamily',
+        'replacement_intern_id': 'intern-muhammed',
+        'activity': 'host',
+        'status': 'active',
+      });
+    }
+  }
+
+  final String todayKey;
+  final bool seedActiveReplacement;
+  int pushDispatchCalls = 0;
+
+  @override
+  Stream<void> watch(String userId) => const Stream.empty();
+
+  @override
+  Future<void> triggerPushDispatch() async {
+    pushDispatchCalls++;
+  }
+
+  final List<MorningRow> _people = [
+    {
+      'id': 'advisor-jihad',
+      'role': 'advisor',
+      'status': 'active',
+      'full_name': 'Jihad',
+    },
+    {
+      'id': 'intern-shamily',
+      'role': 'user',
+      'status': 'active',
+      'advisor_id': 'advisor-jihad',
+      'full_name': 'Shamily',
+    },
+    {
+      'id': 'intern-muhammed',
+      'role': 'user',
+      'status': 'active',
+      'advisor_id': 'advisor-jihad',
+      'full_name': 'Muhammed',
+    },
+    {
+      'id': 'intern-nashmiya',
+      'role': 'user',
+      'status': 'active',
+      'advisor_id': 'advisor-jihad',
+      'full_name': 'Nashmiya',
+    },
+  ];
+
+  final List<MorningRow> _groups = [
+    {'id': 'g-1', 'advisor_id': 'advisor-jihad', 'code': 'G1', 'name': 'Group 1'},
+    {'id': 'g-2', 'advisor_id': 'advisor-jihad', 'code': 'G2', 'name': 'Group 2'},
+    {'id': 'g-3', 'advisor_id': 'advisor-jihad', 'code': 'G3', 'name': 'Group 3'},
+  ];
+
+  final List<MorningRow> memberships = [
+    {
+      'advisor_id': 'advisor-jihad',
+      'group_id': 'g-1',
+      'intern_id': 'intern-shamily',
+      'activity': 'host',
+    },
+    {
+      'advisor_id': 'advisor-jihad',
+      'group_id': 'g-2',
+      'intern_id': 'intern-muhammed',
+      'activity': 'tech_related_news',
+    },
+    {
+      'advisor_id': 'advisor-jihad',
+      'group_id': 'g-3',
+      'intern_id': 'intern-nashmiya',
+      'activity': 'international_news',
+    },
+  ];
+
+  late final List<MorningRow> _sessions = [
+    {
+      'id': 's-today',
+      'advisor_id': 'advisor-jihad',
+      'session_date': todayKey,
+      'status': 'scheduled',
+    },
+  ];
+
+  final List<MorningRow> _assignments = [
+    {
+      'id': 'a-1',
+      'session_id': 's-today',
+      'advisor_id': 'advisor-jihad',
+      'group_id': 'g-1',
+      'group_name': 'Group 1',
+      'category': 'host',
+      'status': 'scheduled',
+    },
+  ];
+
+  final List<MorningRow> _participants = [
+    {
+      'assignment_id': 'a-1',
+      'intern_id': 'intern-shamily',
+      'activity': 'host',
+      'status': 'pending',
+    },
+  ];
+
+  final List<MorningRow> _leaves = [];
+  final List<MorningRow> _replacements = [];
+  int _seq = 1;
+
+  @override
+  Future<Map<String, List<MorningRow>>> load(String role) async => {
+    'people': _people,
+    'groups': List<MorningRow>.from(_groups),
+    'memberships': List<MorningRow>.from(memberships),
+    'sessions': List<MorningRow>.from(_sessions),
+    'assignments': List<MorningRow>.from(_assignments),
+    'participants': List<MorningRow>.from(_participants),
+    'leaves': List<MorningRow>.from(_leaves),
+    'replacements': List<MorningRow>.from(_replacements),
+  };
+
+  @override
+  Future<Map<String, dynamic>> suggestReplacement(
+    String assignmentId,
+    String originalInternId,
+  ) async => {
+    'suggested': {
+      'intern_id': 'intern-muhammed',
+      'full_name': 'Muhammed',
+      'group_id': 'g-2',
+      'group_name': 'Group 2',
+    },
+    'candidates': [
+      {
+        'intern_id': 'intern-muhammed',
+        'full_name': 'Muhammed',
+        'group_id': 'g-2',
+        'group_name': 'Group 2',
+      },
+      {
+        'intern_id': 'intern-nashmiya',
+        'full_name': 'Nashmiya',
+        'group_id': 'g-3',
+        'group_name': 'Group 3',
+      },
+    ],
+    'fallback_candidates': const [],
+  };
+
+  @override
+  Future<void> command(String action, MorningRow args) async {
+    if (action == 'mark_intern_leave') {
+      _leaves.removeWhere(
+        (l) => l['intern_id'] == args['intern_id'] && l['session_date'] == todayKey,
+      );
+      _leaves.add({
+        'id': 'leave-${_seq++}',
+        'advisor_id': 'advisor-jihad',
+        'session_date': todayKey,
+        'intern_id': args['intern_id'],
+        'status': args['status'],
+      });
+    } else if (action == 'confirm_replacement') {
+      _replacements.add({
+        'id': 'rep-${_seq++}',
+        'advisor_id': 'advisor-jihad',
+        'session_id': 's-today',
+        'assignment_id': args['assignment_id'],
+        'session_date': todayKey,
+        'source_group_id': 'g-1',
+        'replacement_group_id': 'g-2',
+        'original_intern_id': args['original_intern_id'],
+        'replacement_intern_id': args['replacement_intern_id'],
+        'activity': 'host',
+        'status': 'active',
+      });
+    } else if (action == 'cancel_replacement') {
+      final idx = _replacements.indexWhere(
+        (r) => r['id'] == args['replacement_id'],
+      );
+      if (idx >= 0) {
+        _replacements[idx] = {..._replacements[idx], 'status': 'cancelled'};
+      }
+    }
+  }
 }
 
 class _AdvisorMultiGroupDateRepository extends MorningRepository {

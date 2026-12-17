@@ -2159,7 +2159,7 @@ Future<void> showAssignMorningSessionSheet({
   }
 }
 
-class AdvisorMorningSessionDetailScreen extends StatelessWidget {
+class AdvisorMorningSessionDetailScreen extends StatefulWidget {
   const AdvisorMorningSessionDetailScreen({
     super.key,
     required this.assignmentId,
@@ -2169,9 +2169,13 @@ class AdvisorMorningSessionDetailScreen extends StatelessWidget {
     required this.userId,
     required this.reloadWorkspace,
     required this.runCommand,
+    required this.confirmAction,
     required this.getAssignmentById,
     required this.getSessionById,
     required this.getParticipantsForAssignment,
+    required this.getLeavesForDate,
+    required this.getReplacementsForAssignment,
+    required this.suggestReplacement,
     required this.getInternById,
     required this.getGroupById,
     required this.formatDate,
@@ -2185,18 +2189,314 @@ class AdvisorMorningSessionDetailScreen extends StatelessWidget {
   final String userId;
   final Future<void> Function() reloadWorkspace;
   final Future<bool> Function(String action, MorningRow args) runCommand;
+  final Future<bool> Function(String title, String message) confirmAction;
   final MorningRow? Function(String id) getAssignmentById;
   final MorningRow? Function(String id) getSessionById;
   final List<MorningRow> Function(String assignmentId)
   getParticipantsForAssignment;
+  final List<MorningRow> Function(String dateKey) getLeavesForDate;
+  final List<MorningRow> Function(String assignmentId)
+  getReplacementsForAssignment;
+  final Future<Map<String, dynamic>> Function(
+    String assignmentId,
+    String originalInternId,
+  )
+  suggestReplacement;
   final MorningRow? Function(String id) getInternById;
   final MorningRow? Function(String id) getGroupById;
   final String Function(Object? value) formatDate;
   final Future<void> Function(MorningRow group) onOpenGroup;
 
   @override
+  State<AdvisorMorningSessionDetailScreen> createState() =>
+      _AdvisorMorningSessionDetailScreenState();
+}
+
+class _AdvisorMorningSessionDetailScreenState
+    extends State<AdvisorMorningSessionDetailScreen> {
+  bool _busy = false;
+
+  Future<void> _toggleLeave({
+    required String internId,
+    required String internName,
+    required bool markAbsent,
+    required bool hasActiveReplacement,
+  }) async {
+    if (_busy) return;
+    if (!markAbsent && hasActiveReplacement) {
+      final ok = await widget.confirmAction(
+        'Mark Present',
+        'Marking $internName as Present will cancel their temporary replacement and restore their reminder notifications. Continue?',
+      );
+      if (!ok || !mounted) return;
+    }
+    setState(() => _busy = true);
+    try {
+      await widget.runCommand('mark_intern_leave', {
+        'assignment_id': widget.assignmentId,
+        'intern_id': internId,
+        'status': markAbsent ? 'absent' : 'present',
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openReplacementSheet({
+    required String originalInternId,
+    required String originalInternName,
+    required String activityLabel,
+    String? currentReplacementId,
+  }) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    Map<String, dynamic> suggestion;
+    try {
+      suggestion = await widget.suggestReplacement(
+        widget.assignmentId,
+        originalInternId,
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to load rotation candidates: $error')),
+        );
+      }
+      if (mounted) setState(() => _busy = false);
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+
+    if (!mounted) return;
+    final suggested = suggestion['suggested'] is Map
+        ? Map<String, dynamic>.from(suggestion['suggested'] as Map)
+        : null;
+    final rotationCandidates = List<Map<String, dynamic>>.from(
+      (suggestion['candidates'] as List? ?? const []).map(
+        (e) => Map<String, dynamic>.from(e as Map),
+      ),
+    );
+    final fallbackCandidates = List<Map<String, dynamic>>.from(
+      (suggestion['fallback_candidates'] as List? ?? const []).map(
+        (e) => Map<String, dynamic>.from(e as Map),
+      ),
+    );
+    final allOptions = rotationCandidates.isNotEmpty
+        ? rotationCandidates
+        : fallbackCandidates;
+
+    String? selectedId =
+        currentReplacementId ?? suggested?['intern_id']?.toString();
+    if (selectedId == null && allOptions.isNotEmpty) {
+      selectedId = allOptions.first['intern_id']?.toString();
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        var confirming = false;
+        return StatefulBuilder(
+          builder: (context, setModalState) => Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              4,
+              16,
+              MediaQuery.viewInsetsOf(context).bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Review & Confirm Replacement',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '$activityLabel – Originally assigned to $originalInternName',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.navyBlue,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (suggested != null)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardSoftBlue,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppTheme.primaryColor.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.autorenew_rounded,
+                          color: AppTheme.primaryColor,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Suggested by Next-Group Rotation',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.primaryColor,
+                                ),
+                              ),
+                              Text(
+                                '${suggested['full_name']} · ${suggested['group_name'] ?? 'Next Group'}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.deepNavy,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.pendingYellowBg,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text(
+                      'No unbooked intern is free in the next group rotation on this date. Choose an available intern manually below.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.pendingYellowText,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                if (allOptions.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Text(
+                      'No active replacement candidates are available on this date.',
+                      textAlign: TextAlign.center,
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 280),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: allOptions.length,
+                        itemBuilder: (context, index) {
+                          final opt = allOptions[index];
+                          final id = opt['intern_id']?.toString() ?? '';
+                          final name = opt['full_name']?.toString() ?? 'Intern';
+                          final grp = opt['group_name']?.toString();
+                          final isSelected = id == selectedId;
+                          return Card(
+                            color: isSelected
+                                ? AppTheme.cardSoftBlue
+                                : Colors.white,
+                            child: ListTile(
+                              leading: Icon(
+                                isSelected
+                                    ? Icons.radio_button_checked
+                                    : Icons.radio_button_off,
+                                color: isSelected
+                                    ? AppTheme.primaryColor
+                                    : AppTheme.mutedText,
+                              ),
+                              title: Text(
+                                name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: grp != null && grp.isNotEmpty
+                                  ? Text(grp)
+                                  : null,
+                              onTap: confirming
+                                  ? null
+                                  : () => setModalState(() => selectedId = id),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: confirming || selectedId == null
+                      ? null
+                      : () async {
+                          setModalState(() => confirming = true);
+                          final ok = await widget.runCommand(
+                            'confirm_replacement',
+                            {
+                              'assignment_id': widget.assignmentId,
+                              'original_intern_id': originalInternId,
+                              'replacement_intern_id': selectedId,
+                            },
+                          );
+                          if (!context.mounted) return;
+                          setModalState(() => confirming = false);
+                          if (ok) {
+                            Navigator.pop(sheetContext);
+                          }
+                        },
+                  icon: confirming
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.check_circle_outline),
+                  label: Text(
+                    confirming ? 'Confirming...' : 'Confirm Replacement',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _cancelReplacement(MorningRow replacement) async {
+    if (_busy) return;
+    final ok = await widget.confirmAction(
+      'Cancel Replacement',
+      'Cancel this temporary replacement and its pending reminders?',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await widget.runCommand('cancel_replacement', {
+        'replacement_id': replacement['id'],
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!_guardAdvisorAuth(context, role, userId)) {
+    if (!_guardAdvisorAuth(context, widget.role, widget.userId)) {
       return Scaffold(
         appBar: AppBar(),
         body: const Center(
@@ -2206,15 +2506,40 @@ class AdvisorMorningSessionDetailScreen extends StatelessWidget {
     }
 
     return ValueListenableBuilder<int>(
-      valueListenable: revision,
+      valueListenable: widget.revision,
       builder: (context, _, _) {
         final assignment =
-            getAssignmentById(assignmentId) ?? initialAssignment;
-        final session = getSessionById(
+            widget.getAssignmentById(widget.assignmentId) ??
+            widget.initialAssignment;
+        final session = widget.getSessionById(
           assignment['session_id']?.toString() ?? '',
         );
-        final group = getGroupById(assignment['group_id']?.toString() ?? '');
-        final participants = getParticipantsForAssignment(assignmentId);
+        final group = widget.getGroupById(
+          assignment['group_id']?.toString() ?? '',
+        );
+        final participants = widget.getParticipantsForAssignment(
+          widget.assignmentId,
+        );
+        final rawDate = session?['session_date']?.toString() ?? '';
+        final dateKey = rawDate.length >= 10 ? rawDate.substring(0, 10) : '';
+        final leavesForDate = dateKey.isEmpty
+            ? const <MorningRow>[]
+            : widget.getLeavesForDate(dateKey);
+        final absentInternIds = leavesForDate
+            .where((l) => l['status'] == 'absent')
+            .map((l) => l['intern_id']?.toString())
+            .whereType<String>()
+            .toSet();
+        final activeReplacements = widget
+            .getReplacementsForAssignment(widget.assignmentId)
+            .where((r) => r['status'] == 'active')
+            .toList();
+        final repByOriginalId = <String, MorningRow>{
+          for (final r in activeReplacements)
+            if (r['original_intern_id'] != null)
+              r['original_intern_id'].toString(): r,
+        };
+
         final status =
             (assignment['status'] as String?) ??
             (session?['status'] as String?) ??
@@ -2229,9 +2554,13 @@ class AdvisorMorningSessionDetailScreen extends StatelessWidget {
             .length;
 
         return Scaffold(
-          appBar: AppBar(title: Text(assignment['group_name']?.toString() ?? 'Morning Session')),
+          appBar: AppBar(
+            title: Text(
+              assignment['group_name']?.toString() ?? 'Morning Session',
+            ),
+          ),
           body: RefreshIndicator(
-            onRefresh: reloadWorkspace,
+            onRefresh: widget.reloadWorkspace,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 40),
@@ -2256,7 +2585,8 @@ class AdvisorMorningSessionDetailScreen extends StatelessWidget {
                               ),
                             ),
                             AdvisorBadgeChip(
-                              label: status[0].toUpperCase() + status.substring(1),
+                              label:
+                                  status[0].toUpperCase() + status.substring(1),
                               backgroundColor: status == 'completed'
                                   ? AppTheme.completedGreenBg
                                   : status == 'cancelled'
@@ -2277,7 +2607,9 @@ class AdvisorMorningSessionDetailScreen extends StatelessWidget {
                           children: [
                             if (session != null)
                               AdvisorBadgeChip(
-                                label: formatDate(session['session_date']),
+                                label: widget.formatDate(
+                                  session['session_date'],
+                                ),
                                 icon: Icons.calendar_today_outlined,
                                 backgroundColor: Colors.white,
                                 textColor: AppTheme.deepNavy,
@@ -2322,25 +2654,127 @@ class AdvisorMorningSessionDetailScreen extends StatelessWidget {
                   children: [
                     if (group != null)
                       OutlinedButton.icon(
-                        onPressed: () => onOpenGroup(group),
+                        onPressed: () => widget.onOpenGroup(group),
                         icon: const Icon(Icons.groups_outlined, size: 18),
                         label: const Text('Open Group'),
                       ),
                     if (status == 'scheduled')
                       ElevatedButton.icon(
-                        onPressed: () => runCommand('update_session_status', {
-                          'assignment_id': assignmentId,
-                          if (session != null) 'session_id': session['id'],
-                          'status': 'completed',
-                        }),
+                        onPressed: () =>
+                            widget.runCommand('update_session_status', {
+                              'assignment_id': widget.assignmentId,
+                              if (session != null) 'session_id': session['id'],
+                              'status': 'completed',
+                            }),
                         icon: const Icon(Icons.check_rounded, size: 18),
                         label: const Text('Mark Completed'),
                       ),
                   ],
                 ),
+                if (activeReplacements.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    'Active Leave Replacements',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  for (final rep in activeReplacements)
+                    Builder(
+                      builder: (context) {
+                        final orig = widget.getInternById(
+                          rep['original_intern_id']?.toString() ?? '',
+                        );
+                        final repIntern = widget.getInternById(
+                          rep['replacement_intern_id']?.toString() ?? '',
+                        );
+                        final repGroup = widget.getGroupById(
+                          rep['replacement_group_id']?.toString() ?? '',
+                        );
+                        final actLabel = MorningActivityCatalog.labelFor(
+                          rep['activity']?.toString(),
+                        );
+                        final origName = orig != null
+                            ? _displayNameOf(orig)
+                            : 'Original Intern';
+                        final repName = repIntern != null
+                            ? _displayNameOf(repIntern)
+                            : 'Replacement Intern';
+                        return Card(
+                          color: AppTheme.cardSoftBlue,
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '$actLabel – Originally assigned to $origName',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.deepNavy,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  repGroup != null
+                                      ? 'Replacement: $repName (${repGroup['name']})'
+                                      : 'Replacement: $repName',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.primaryColor,
+                                  ),
+                                ),
+                                if (status == 'scheduled') ...[
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      TextButton.icon(
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _openReplacementSheet(
+                                                originalInternId:
+                                                    rep['original_intern_id']
+                                                        .toString(),
+                                                originalInternName: origName,
+                                                activityLabel: actLabel,
+                                                currentReplacementId:
+                                                    rep['replacement_intern_id']
+                                                        ?.toString(),
+                                              ),
+                                        icon: const Icon(
+                                          Icons.swap_horiz,
+                                          size: 18,
+                                        ),
+                                        label: const Text('Change'),
+                                      ),
+                                      TextButton.icon(
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _cancelReplacement(rep),
+                                        icon: const Icon(
+                                          Icons.close,
+                                          size: 18,
+                                          color: AppTheme.errorRed,
+                                        ),
+                                        label: const Text(
+                                          'Cancel',
+                                          style: TextStyle(
+                                            color: AppTheme.errorRed,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                ],
                 const SizedBox(height: 16),
                 Text(
-                  'Participants & Assigned Activities',
+                  'Participants, Leave & Assigned Activities',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
@@ -2355,74 +2789,197 @@ class AdvisorMorningSessionDetailScreen extends StatelessWidget {
                   for (final p in participants)
                     Builder(
                       builder: (context) {
-                        final intern = getInternById(
-                          p['intern_id']?.toString() ?? '',
-                        );
+                        final internId = p['intern_id']?.toString() ?? '';
+                        final intern = widget.getInternById(internId);
+                        final internName = intern != null
+                            ? _displayNameOf(intern)
+                            : 'Intern';
                         final activityKey =
                             (p['activity'] as String?) ??
                             (assignment['category'] as String?);
                         final option = MorningActivityCatalog.byKey(activityKey);
+                        final activityLabel = option?.label ?? 'Assigned Activity';
                         final isDone = p['status'] == 'completed';
+                        final isAbsent = absentInternIds.contains(internId);
+                        final rep = repByOriginalId[internId];
+                        final repIntern = rep == null
+                            ? null
+                            : widget.getInternById(
+                                rep['replacement_intern_id']?.toString() ?? '',
+                              );
+
                         return Card(
-                          child: ListTile(
-                            leading: Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: isDone
-                                    ? AppTheme.completedGreenBg
-                                    : AppTheme.cardSoftBlue,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Icon(
-                                option?.icon ?? Icons.person_outline,
-                                color: isDone
-                                    ? AppTheme.completedGreenText
-                                    : AppTheme.primaryColor,
-                              ),
-                            ),
-                            title: Text(
-                              intern != null
-                                  ? _displayNameOf(intern)
-                                  : 'Intern',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            subtitle: Column(
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  option?.label ?? 'Assigned Activity',
-                                  style: const TextStyle(
-                                    color: AppTheme.primaryColor,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: isAbsent
+                                            ? AppTheme.errorBg
+                                            : isDone
+                                            ? AppTheme.completedGreenBg
+                                            : AppTheme.cardSoftBlue,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Icon(
+                                        isAbsent
+                                            ? Icons.event_busy_outlined
+                                            : (option?.icon ??
+                                                  Icons.person_outline),
+                                        color: isAbsent
+                                            ? AppTheme.errorRed
+                                            : isDone
+                                            ? AppTheme.completedGreenText
+                                            : AppTheme.primaryColor,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            internName,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 15,
+                                              color: AppTheme.deepNavy,
+                                            ),
+                                          ),
+                                          Text(
+                                            activityLabel,
+                                            style: TextStyle(
+                                              color: isAbsent
+                                                  ? AppTheme.mutedText
+                                                  : AppTheme.primaryColor,
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    AdvisorBadgeChip(
+                                      label: isAbsent ? 'On Leave' : 'Present',
+                                      backgroundColor: isAbsent
+                                          ? AppTheme.errorBg
+                                          : AppTheme.completedGreenBg,
+                                      textColor: isAbsent
+                                          ? AppTheme.errorRed
+                                          : AppTheme.completedGreenText,
+                                    ),
+                                    if (!isAbsent)
+                                      IconButton(
+                                        tooltip: isDone
+                                            ? 'Mark pending'
+                                            : 'Mark completed',
+                                        icon: Icon(
+                                          isDone
+                                              ? Icons.check_circle_rounded
+                                              : Icons
+                                                    .radio_button_unchecked_rounded,
+                                          color: isDone
+                                              ? AppTheme.completedGreenText
+                                              : AppTheme.mutedText,
+                                        ),
+                                        onPressed: () => widget.runCommand(
+                                          'update_participant_status',
+                                          {
+                                            'assignment_id':
+                                                widget.assignmentId,
+                                            'intern_id': p['intern_id'],
+                                            'status': isDone
+                                                ? 'pending'
+                                                : 'completed',
+                                          },
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                                if ((p['notes'] as String? ?? '')
-                                    .trim()
-                                    .isNotEmpty)
-                                  Text((p['notes'] as String).trim()),
+                                if (rep != null && repIntern != null) ...[
+                                  const SizedBox(height: 8),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.cardSoftBlue,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      'Replacement: ${_displayNameOf(repIntern)}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13,
+                                        color: AppTheme.primaryColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                if (status == 'scheduled') ...[
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      OutlinedButton.icon(
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _toggleLeave(
+                                                internId: internId,
+                                                internName: internName,
+                                                markAbsent: !isAbsent,
+                                                hasActiveReplacement:
+                                                    rep != null,
+                                              ),
+                                        icon: Icon(
+                                          isAbsent
+                                              ? Icons.person_outline
+                                              : Icons.event_busy_outlined,
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          isAbsent
+                                              ? 'Mark Present'
+                                              : 'Mark On Leave',
+                                        ),
+                                      ),
+                                      if (isAbsent)
+                                        ElevatedButton.icon(
+                                          onPressed: _busy
+                                              ? null
+                                              : () => _openReplacementSheet(
+                                                  originalInternId: internId,
+                                                  originalInternName:
+                                                      internName,
+                                                  activityLabel: activityLabel,
+                                                  currentReplacementId:
+                                                      rep?['replacement_intern_id']
+                                                          ?.toString(),
+                                                ),
+                                          icon: const Icon(
+                                            Icons.autorenew_rounded,
+                                            size: 16,
+                                          ),
+                                          label: Text(
+                                            rep == null
+                                                ? 'Find Replacement'
+                                                : 'Change Replacement',
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
                               ],
-                            ),
-                            trailing: IconButton(
-                              tooltip: isDone
-                                  ? 'Mark pending'
-                                  : 'Mark completed',
-                              icon: Icon(
-                                isDone
-                                    ? Icons.check_circle_rounded
-                                    : Icons.radio_button_unchecked_rounded,
-                                color: isDone
-                                    ? AppTheme.completedGreenText
-                                    : AppTheme.mutedText,
-                              ),
-                              onPressed: () =>
-                                  runCommand('update_participant_status', {
-                                    'assignment_id': assignmentId,
-                                    'intern_id': p['intern_id'],
-                                    'status': isDone ? 'pending' : 'completed',
-                                  }),
                             ),
                           ),
                         );

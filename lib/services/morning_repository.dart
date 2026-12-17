@@ -39,7 +39,10 @@ class MorningRepository {
       'topics': 'morning_topics',
       'assignments': 'morning_group_sessions',
       'participants': 'morning_participants',
+      'leaves': 'morning_intern_leaves',
+      'replacements': 'morning_activity_replacements',
       'notifications': 'morning_notifications',
+      if (role == 'admin') 'evening_topics': 'evening_session_topics',
     };
     const order = {
       'people': 'id',
@@ -50,7 +53,10 @@ class MorningRepository {
       'topics': 'created_at,id',
       'assignments': 'id',
       'participants': 'assignment_id,intern_id',
+      'leaves': 'session_date,intern_id',
+      'replacements': 'session_date,created_at',
       'notifications': 'created_at,id',
+      'evening_topics': 'scheduled_date,created_at',
     };
     final rows = await Future.wait(
       sources.entries.map((entry) async {
@@ -114,6 +120,21 @@ class MorningRepository {
     await _client.rpc('morning_group_roster', params: {'target': id}),
   );
 
+  Future<Map<String, dynamic>> suggestReplacement(
+    String assignmentId,
+    String originalInternId,
+  ) async {
+    final result = await _client.rpc(
+      'morning_suggest_replacement',
+      params: {
+        'target_assignment_id': assignmentId,
+        'target_intern_id': originalInternId,
+      },
+    );
+    if (result is Map<String, dynamic>) return result;
+    return Map<String, dynamic>.from(result as Map);
+  }
+
   Future<void> registerPushDevice({
     required String installationId,
     required String platform,
@@ -135,5 +156,34 @@ class MorningRepository {
     } catch (_) {
       // Cron job still retries queued deliveries safely if immediate invoke fails.
     }
+  }
+
+  Future<void> createEveningTopic({
+    required String topic,
+    required String scheduledDate,
+  }) async {
+    await _client.from('evening_session_topics').insert({
+      'topic': topic,
+      'scheduled_date': scheduledDate,
+    });
+  }
+
+  Future<void> updateEveningTopic({
+    required String id,
+    required String topic,
+    required String scheduledDate,
+  }) async {
+    await _client
+        .from('evening_session_topics')
+        .update({
+          'topic': topic,
+          'scheduled_date': scheduledDate,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', id);
+  }
+
+  Future<void> deleteEveningTopic(String id) async {
+    await _client.from('evening_session_topics').delete().eq('id', id);
   }
 }
