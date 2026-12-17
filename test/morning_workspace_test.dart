@@ -207,4 +207,335 @@ void main() {
       expect(find.text('Morning sessions'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Advisor workflow: 30 interns, Group 4 creation, per-intern activities, intern cards, and Morning Sessions',
+    (tester) async {
+      final repo = _AdvisorStatefulRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MorningWorkspace(
+            role: UserRole.advisor,
+            userId: 'advisor-jihad',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Scenario 1: Advisor header shows actual name and email
+      expect(find.text('Advisor Dashboard'), findsOneWidget);
+      expect(find.text('Jihad'), findsOneWidget);
+      expect(find.text('jihad@example.invalid'), findsOneWidget);
+      expect(find.text('30'), findsOneWidget);
+
+      // Scenario 7 (empty state first): Sessions tab shows honest empty state with action
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Sessions'));
+      await tester.pumpAndSettle();
+      expect(find.text('No Morning Sessions Assigned Yet'), findsOneWidget);
+      expect(find.text('Assign Morning Session'), findsOneWidget);
+
+      // Scenario 2: Interns tab displays all 30 assigned interns (scrollable list)
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Interns'));
+      await tester.pumpAndSettle();
+      expect(find.text('Assigned Interns (30)'), findsOneWidget);
+      expect(find.text('Intern 04'), findsOneWidget);
+      final verticalScrollable = find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Nashmiya'),
+        300,
+        scrollable: verticalScrollable.last,
+      );
+      expect(find.text('Jihan'), findsOneWidget);
+      expect(find.text('Jishnu'), findsOneWidget);
+      expect(find.text('Nashmiya'), findsOneWidget);
+
+      // Scenario 3: Create Group 4 with multiple interns
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Groups'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(ElevatedButton, 'Create Group').first,
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Group Name *'),
+        'Group 4',
+      );
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Fourth Day'));
+      await tester.pumpAndSettle();
+
+      final groupFormScrollable = verticalScrollable.last;
+      await tester.scrollUntilVisible(
+        find.text('Jihan'),
+        300,
+        scrollable: groupFormScrollable,
+      );
+      await tester.tap(find.text('Jihan'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Jishnu'),
+        300,
+        scrollable: groupFormScrollable,
+      );
+      await tester.tap(find.text('Jishnu'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Nashmiya'),
+        300,
+        scrollable: groupFormScrollable,
+      );
+      await tester.tap(find.text('Nashmiya'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(TextButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Group 4'), findsOneWidget);
+      expect(find.text('3 interns'), findsOneWidget);
+      expect(find.text('Fourth Day'), findsOneWidget);
+
+      // Scenario 4: Open Group 4, tap intern -> open activity list, assign distinct activities
+      await tester.tap(find.text('Group 4'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(find.text('Nashmiya'), findsOneWidget);
+      expect(find.text('Jishnu'), findsOneWidget);
+
+      // Tap Nashmiya -> assign Quote of the Day
+      await tester.ensureVisible(find.text('Nashmiya'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nashmiya'));
+      await tester.pumpAndSettle();
+      expect(find.text('Select Activity'), findsOneWidget);
+      expect(find.text('Host'), findsOneWidget);
+      expect(find.text('Tech Related News'), findsOneWidget);
+      final quoteFinder = find.text('Quote of the Day');
+      await tester.scrollUntilVisible(
+        quoteFinder,
+        200,
+        scrollable: verticalScrollable.last,
+      );
+      expect(quoteFinder, findsOneWidget);
+      await tester.tap(quoteFinder);
+      await tester.pumpAndSettle();
+
+      // Tap Jishnu -> assign Topic Presentation
+      await tester.ensureVisible(find.text('Jishnu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Jishnu'));
+      await tester.pumpAndSettle();
+      final topicFinder = find.text('Topic Presentation');
+      await tester.scrollUntilVisible(
+        topicFinder,
+        200,
+        scrollable: verticalScrollable.last,
+      );
+      await tester.tap(topicFinder);
+      await tester.pumpAndSettle();
+
+      // Both distinct activities visible inside Group 4
+      expect(find.text('Quote of the Day'), findsOneWidget);
+      expect(find.text('Topic Presentation'), findsOneWidget);
+
+      // Scenario 5: Close and reopen Group 4 -> assignments persist from repository
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Group 4'));
+      await tester.pumpAndSettle();
+      expect(find.text('Quote of the Day'), findsOneWidget);
+      expect(find.text('Topic Presentation'), findsOneWidget);
+
+      // Assign Morning Session directly from Group Details
+      await tester.tap(find.text('Assign Session'));
+      await tester.pumpAndSettle();
+      expect(find.text('Assign Morning Session'), findsOneWidget);
+      await tester.tap(find.text('Save Morning Session'));
+      await tester.pumpAndSettle();
+
+      // Back out to Sessions tab and confirm Morning Session + individual activities show
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Sessions'));
+      await tester.pumpAndSettle();
+      expect(find.text('No Morning Sessions Assigned Yet'), findsNothing);
+      expect(find.text('Group 4'), findsOneWidget);
+      expect(find.text('Nashmiya – Quote of the Day'), findsOneWidget);
+      expect(find.text('Jishnu – Topic Presentation'), findsOneWidget);
+
+      // Scenario 6: Intern details shows clean cards (no old 'Assign Topic' dropdown bar)
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Interns'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Nashmiya');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Nashmiya'));
+      await tester.pumpAndSettle();
+      expect(find.text('Individual Assignments'), findsOneWidget);
+      expect(find.text('Quote of the Day'), findsOneWidget);
+      expect(find.text('Assign Topic'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _AdvisorStatefulRepository extends MorningRepository {
+  late final List<MorningRow> _people = [
+    {
+      'id': 'advisor-jihad',
+      'role': 'advisor',
+      'status': 'active',
+      'full_name': 'Jihad',
+      'email': 'jihad@example.invalid',
+    },
+    {
+      'id': 'intern-nashmiya',
+      'role': 'user',
+      'status': 'active',
+      'advisor_id': 'advisor-jihad',
+      'full_name': 'Nashmiya',
+      'email': 'nashmiya@example.invalid',
+    },
+    {
+      'id': 'intern-jishnu',
+      'role': 'user',
+      'status': 'active',
+      'advisor_id': 'advisor-jihad',
+      'full_name': 'Jishnu',
+      'email': 'jishnu@example.invalid',
+    },
+    {
+      'id': 'intern-jihan',
+      'role': 'user',
+      'status': 'active',
+      'advisor_id': 'advisor-jihad',
+      'full_name': 'Jihan',
+      'email': 'jihan.intern@example.invalid',
+    },
+    for (var i = 4; i <= 30; i++)
+      {
+        'id': 'intern-$i',
+        'role': 'user',
+        'status': 'active',
+        'advisor_id': 'advisor-jihad',
+        'full_name': 'Intern ${i.toString().padLeft(2, '0')}',
+        'email': 'intern$i@example.invalid',
+      },
+  ];
+
+  final List<MorningRow> _groups = [];
+  final List<MorningRow> _memberships = [];
+  final List<MorningRow> _sessions = [];
+  final List<MorningRow> _assignments = [];
+  final List<MorningRow> _participants = [];
+  final List<MorningRow> _topics = [];
+  int _idSeq = 1;
+
+  @override
+  Stream<void> watch(String userId) => const Stream.empty();
+
+  @override
+  Future<Map<String, List<MorningRow>>> load(String role) async => {
+    'people': _people,
+    'groups': List<MorningRow>.from(_groups),
+    'memberships': List<MorningRow>.from(_memberships),
+    'sessions': List<MorningRow>.from(_sessions),
+    'assignments': List<MorningRow>.from(_assignments),
+    'participants': List<MorningRow>.from(_participants),
+    'topics': List<MorningRow>.from(_topics),
+  };
+
+  @override
+  Future<void> command(String action, MorningRow args) async {
+    if (action == 'save_group') {
+      final groupId = (args['group_id'] as String?) ?? 'group-${_idSeq++}';
+      final existingIdx = _groups.indexWhere((g) => g['id'] == groupId);
+      final groupRow = <String, dynamic>{
+        'id': groupId,
+        'advisor_id': 'advisor-jihad',
+        'code': (args['code'] as String?) ?? 'G${_groups.length + 1}',
+        'name': args['name'],
+        'day_label': args['day_label'],
+      };
+      if (existingIdx >= 0) {
+        _groups[existingIdx] = groupRow;
+      } else {
+        _groups.add(groupRow);
+      }
+
+      if (args['members'] is List) {
+        final members = List<Map<String, dynamic>>.from(
+          args['members'] as List,
+        );
+        if (args['replace_members'] == true) {
+          _memberships.removeWhere((m) => m['group_id'] == groupId);
+        }
+        for (final m in members) {
+          _memberships.add({
+            'advisor_id': 'advisor-jihad',
+            'group_id': groupId,
+            'intern_id': m['intern_id'],
+            'activity': m['activity'],
+            'activity_notes': m['activity_notes'],
+          });
+        }
+      }
+    } else if (action == 'set_member_activity') {
+      final groupId = args['group_id'];
+      final internId = args['intern_id'];
+      final idx = _memberships.indexWhere(
+        (m) => m['group_id'] == groupId && m['intern_id'] == internId,
+      );
+      if (idx >= 0) {
+        _memberships[idx] = {
+          ..._memberships[idx],
+          'activity': args['activity'],
+          'activity_notes': args['activity_notes'],
+        };
+      } else {
+        _memberships.add({
+          'advisor_id': 'advisor-jihad',
+          'group_id': groupId,
+          'intern_id': internId,
+          'activity': args['activity'],
+          'activity_notes': args['activity_notes'],
+        });
+      }
+    } else if (action == 'assign_group_session') {
+      final groupId = args['group_id'] as String;
+      final group = _groups.firstWhere((g) => g['id'] == groupId);
+      final sessionId = 'session-${_idSeq++}';
+      final assignmentId = 'assign-${_idSeq++}';
+      _sessions.add({
+        'id': sessionId,
+        'advisor_id': 'advisor-jihad',
+        'session_date': args['session_date'] ?? '2026-12-20',
+        'status': 'scheduled',
+        'day_label': args['day_label'] ?? group['day_label'],
+      });
+      _assignments.add({
+        'id': assignmentId,
+        'session_id': sessionId,
+        'advisor_id': 'advisor-jihad',
+        'group_id': groupId,
+        'group_name': group['name'],
+        'category': 'quote',
+        'content': args['content'] ?? 'Morning session activities for ${group['name']}',
+        'day_label': args['day_label'] ?? group['day_label'],
+        'status': 'scheduled',
+      });
+      for (final m in _memberships.where((m) => m['group_id'] == groupId)) {
+        _participants.add({
+          'assignment_id': assignmentId,
+          'intern_id': m['intern_id'],
+          'activity': m['activity'],
+          'notes': m['activity_notes'],
+          'status': 'pending',
+        });
+      }
+    }
+  }
 }

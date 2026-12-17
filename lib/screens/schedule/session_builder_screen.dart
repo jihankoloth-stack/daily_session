@@ -1257,6 +1257,7 @@ class _SessionBuilderScreenState extends State<SessionBuilderScreen> {
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: _drafts.length,
+                        // ignore: deprecated_member_use
                         onReorder: (oldIndex, newIndex) {
                           _moveActivity(
                             oldIndex,

@@ -5,18 +5,14 @@ import 'package:mini_project/core/routes/app_routes.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
 import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/providers/auth_provider.dart';
+import 'package:mini_project/screens/morning/advisor_morning_views.dart';
 import 'package:mini_project/services/morning_repository.dart';
 import 'package:mini_project/widgets/stored_avatar.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-const _categories = {
-  'national_news': 'National News',
-  'international_news': 'International News',
-  'word_of_the_day': 'Word of the Day',
-  'topic': 'Topic',
-  'quote': 'Quote',
-};
+String _categoryLabel(Object? key) =>
+    MorningActivityCatalog.labelFor(key?.toString(), fallback: 'Assignment');
 
 class MorningWorkspace extends StatefulWidget {
   const MorningWorkspace({
@@ -45,6 +41,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
   bool _saving = false;
   int _tab = 0;
   int _generation = 0;
+  String _internSearch = '';
   bool get _admin => widget.role == UserRole.admin;
   bool get _advisor => widget.role == UserRole.advisor;
   List<MorningRow> _rows(String key) => _data[key] ?? const [];
@@ -52,6 +49,19 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       _rows('people').where((row) => row['role'] == role).toList();
   List<MorningRow> get _activeAdvisors =>
       _people('advisor').where((row) => row['status'] == 'active').toList();
+  List<MorningRow> get _advisorInterns {
+    final seen = <Object?>{};
+    final interns = <MorningRow>[];
+    for (final row in _people('user')) {
+      if (seen.add(row['id'])) {
+        interns.add(row);
+      }
+    }
+    interns.sort(
+      (a, b) => _name(a['id']).toLowerCase().compareTo(_name(b['id']).toLowerCase()),
+    );
+    return interns;
+  }
   List<MorningRow> _assignedUsersForAdvisor(Object? advisorId) {
     final seen = <Object?>{};
     final users = <MorningRow>[];
@@ -224,6 +234,32 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
   }
 
   Future<void> _editGroup([MorningRow? group]) async {
+    if (_advisor) {
+      final groupId = group?['id']?.toString();
+      final initialActivities = <String, MorningActivitySelection>{};
+      if (groupId != null) {
+        for (final m in _where('memberships', 'group_id', groupId)) {
+          final internId = m['intern_id']?.toString();
+          if (internId != null) {
+            initialActivities[internId] = MorningActivitySelection(
+              activity: m['activity'] as String?,
+              notes: m['activity_notes'] as String?,
+            );
+          }
+        }
+      }
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => AdvisorGroupFormScreen(
+            existingGroup: group,
+            interns: _advisorInterns,
+            initialMemberActivities: initialActivities,
+            onSave: (args) => _save('save_group', args),
+          ),
+        ),
+      );
+      return;
+    }
     final fields = await _textForm('Group details', {
       'Group ID': group?['code'] as String? ?? '',
       'Group name': group?['name'] as String? ?? '',
@@ -302,36 +338,6 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     }
   }
 
-  Future<void> _setGroup(Object? intern, {Object? group}) async {
-    if (group != null) {
-      await _save('set_group', {'intern_id': intern, 'group_id': group});
-      return;
-    }
-    final selected = await showDialog<String>(
-      context: context,
-      builder: (dialog) => SimpleDialog(
-        title: const Text('Move to group'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(dialog, ''),
-            child: const Text('No group'),
-          ),
-          for (final row in _rows('groups'))
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialog, row['id']),
-              child: Text('${row['code']} · ${row['name']}'),
-            ),
-        ],
-      ),
-    );
-    if (selected != null && mounted) {
-      await _save('set_group', {
-        'intern_id': intern,
-        'group_id': selected.isEmpty ? null : selected,
-      });
-    }
-  }
-
   Future<void> _assignTopic({
     Object? intern,
     MorningRow? session,
@@ -382,11 +388,11 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                     decoration: const InputDecoration(
                       labelText: 'Assign Topic',
                     ),
-                    items: _categories.entries
+                    items: MorningActivityCatalog.options
                         .map(
-                          (entry) => DropdownMenuItem(
-                            value: entry.key,
-                            child: Text(entry.value),
+                          (option) => DropdownMenuItem(
+                            value: option.key,
+                            child: Text(option.label),
                           ),
                         )
                         .toList(),
@@ -553,38 +559,42 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     );
   }
 
-  Future<void> _internDetails(MorningRow person) =>
-      _detail(_name(person['id']), () {
-        final id = person['id'];
-        final membership = _where('memberships', 'intern_id', id).firstOrNull;
-        final group = _byId('groups', membership?['group_id']);
-        return [
-          _person(person),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.groups_outlined),
-              title: Text(
-                group == null
-                    ? 'No group'
-                    : '${group['code']} · ${group['name']}',
-              ),
-              trailing: const Icon(Icons.edit_outlined),
-              onTap: () => _setGroup(id),
-            ),
-          ),
-          Card(
-            child: ListTile(
-              title: const Text('Assign Topic'),
-              trailing: const Icon(Icons.expand_more),
-              onTap: () => _assignTopic(intern: id),
-            ),
-          ),
-          _section(
-            'Individual assignments',
-            _where('topics', 'intern_id', id).map(_topicTile).toList(),
-          ),
-        ];
-      });
+  Future<void> _internDetails(MorningRow person) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AdvisorInternDetailsScreen(
+          intern: person,
+          revision: _revision,
+          role: widget.role,
+          userId: widget.userId,
+          reloadWorkspace: _reload,
+          runCommand: _save,
+          getMembershipsForIntern: (internId) =>
+              _where('memberships', 'intern_id', internId),
+          getGroupById: (groupId) => _byId('groups', groupId),
+          getTopicsForIntern: (internId) =>
+              _where('topics', 'intern_id', internId),
+          formatDate: _date,
+          onAssignStandaloneActivity: (intern) async {
+            final selection = await showActivityPickerSheet(
+              context: context,
+              internName: _name(intern['id']),
+              allowClear: false,
+            );
+            if (selection?.activity == null || !mounted) return;
+            await _save('assign_topic', {
+              'intern_id': intern['id'],
+              'category': selection!.activity,
+              'content': (selection.notes ?? '').isNotEmpty
+                  ? selection.notes!
+                  : MorningActivityCatalog.labelFor(selection.activity),
+            });
+          },
+          onOpenGroup: _groupDetails,
+        ),
+      ),
+    );
+  }
 
   Widget _section(String title, List<Widget> children) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -607,7 +617,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
 
   Widget _topicTile(MorningRow topic) => Card(
     child: ListTile(
-      title: Text(_categories[topic['category']] ?? 'Assignment'),
+      title: Text(_categoryLabel(topic['category'])),
       subtitle: Text(topic['content']?.toString() ?? ''),
       trailing: topic['created_at'] == null
           ? null
@@ -662,7 +672,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                   child: ListTile(
                     title: Text(row['group_name']?.toString() ?? ''),
                     subtitle: Text(
-                      '${_categories[row['category']] ?? ''}\n${row['content']}',
+                      '${_categoryLabel(row['category'])}\n${row['content']}',
                     ),
                   ),
                 ),
@@ -673,54 +683,45 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     );
   }
 
+  Future<void> _openAssignMorningSession({
+    MorningRow? initialGroup,
+    MorningRow? initialSession,
+  }) async {
+    await showAssignMorningSessionSheet(
+      context: context,
+      groups: _rows('groups'),
+      scheduledSessions: _rows('sessions'),
+      getMembershipsForGroup: (groupId) =>
+          _where('memberships', 'group_id', groupId),
+      getInternById: (internId) => _byId('people', internId),
+      runCommand: _save,
+      initialGroup: initialGroup,
+      initialSession: initialSession,
+    );
+  }
+
   Future<void> _groupDetails(MorningRow group) async {
-    final id = group['id'];
-    await _detail(
-      '${group['code']} · ${group['name']}',
-      () => [
-        Row(
-          children: [
-            TextButton(
-              onPressed: () => _editGroup(_byId('groups', id) ?? group),
-              child: const Text('Edit group'),
-            ),
-            TextButton(
-              onPressed: () async {
-                if (await _confirm(
-                  'Delete group',
-                  'Delete this group and remove its memberships?',
-                )) {
-                  if (await _save('delete_group', {'group_id': id}) &&
-                      mounted) {
-                    Navigator.of(context).pop();
-                  }
-                }
-              },
-              child: const Text('Delete group'),
-            ),
-          ],
+    final id = group['id']?.toString() ?? '';
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AdvisorGroupDetailsScreen(
+          groupId: id,
+          initialGroup: group,
+          revision: _revision,
+          role: widget.role,
+          userId: widget.userId,
+          reloadWorkspace: _reload,
+          runCommand: _save,
+          confirmAction: _confirm,
+          getGroupById: (groupId) => _byId('groups', groupId),
+          getAssignedInterns: () => _advisorInterns,
+          getMembershipsForGroup: (groupId) =>
+              _where('memberships', 'group_id', groupId),
+          getInternById: (internId) => _byId('people', internId),
+          onAssignSession: (selectedGroup) =>
+              _openAssignMorningSession(initialGroup: selectedGroup),
         ),
-        _section('Group members', [
-          for (final person in _people('user'))
-            CheckboxListTile(
-              title: Text(_name(person['id'])),
-              subtitle: Text(person['email']?.toString() ?? ''),
-              value: _where(
-                'memberships',
-                'group_id',
-                id,
-              ).any((row) => row['intern_id'] == person['id']),
-              onChanged: _saving
-                  ? null
-                  : (checked) async {
-                      await _save('set_group', {
-                        'intern_id': person['id'],
-                        'group_id': checked == true ? id : null,
-                      });
-                    },
-            ),
-        ]),
-      ],
+      ),
     );
   }
 
@@ -796,41 +797,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
             .toList(),
       ),
     ],
-    if (_advisor) ...[
-      if (_byId('people', widget.userId) case final person?)
-        _person(
-          person,
-          subtitle: '${person['email']?.toString() ?? ''} · Advisor',
-        ),
-      _section('Overview', [
-        ListTile(
-          leading: const Icon(Icons.person_outline),
-          title: const Text('Assigned interns'),
-          trailing: Text('${_people('user').length}'),
-          onTap: () => setState(() => _tab = 1),
-        ),
-        ListTile(
-          leading: const Icon(Icons.groups_outlined),
-          title: const Text('Groups'),
-          trailing: Text('${_rows('groups').length}'),
-          onTap: () => setState(() => _tab = 2),
-        ),
-      ]),
-      _section('Assigned groups', [
-        for (final group in _rows('groups'))
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.groups_outlined),
-              title: Text('${group['code']} · ${group['name']}'),
-              subtitle: Text(
-                '${_where('memberships', 'group_id', group['id']).length} interns',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _groupDetails(group),
-            ),
-          ),
-      ]),
-    ],
+    if (_advisor) ..._advisorHomeWidgets(),
     if (!_admin && !_advisor) ...[
       if (_byId('people', widget.userId) case final person?) _person(person),
       _section(
@@ -842,19 +809,891 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         _rows('topics').take(2).map(_topicTile).toList(),
       ),
     ],
-    _section(
-      'Morning sessions',
-      _rows('sessions')
-          .where((row) => row['status'] == 'scheduled')
-          .take(4)
-          .map(_sessionTile)
-          .toList(),
-    ),
+    if (!_advisor)
+      _section(
+        'Morning sessions',
+        _rows('sessions')
+            .where((row) => row['status'] == 'scheduled')
+            .take(4)
+            .map(_sessionTile)
+            .toList(),
+      ),
   ];
+
+  AppAuthProvider? _tryReadAuth() {
+    try {
+      return context.read<AppAuthProvider>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  Widget _advisorHeaderCard() {
+    final person = _byId('people', widget.userId);
+    final auth = _tryReadAuth();
+    final advisorName = person != null
+        ? _name(person['id'])
+        : (auth?.displayName ?? 'Advisor');
+    final advisorEmail =
+        (person?['email'] as String?) ?? (auth?.email ?? '');
+    final advisorActive =
+        (person?['status'] as String? ?? 'active') == 'active';
+
+    return Card(
+      color: AppTheme.navyBlue,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            StoredAvatar(
+              radius: 28,
+              photoPath: person?['photo_url'] as String?,
+              backgroundColor: Colors.white.withValues(alpha: 0.16),
+              child: const Icon(
+                Icons.person_outline,
+                color: Colors.white,
+                size: 28,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    advisorName,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (advisorEmail.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      advisorEmail,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      AdvisorBadgeChip(
+                        label: 'Advisor',
+                        icon: Icons.verified_user_outlined,
+                        backgroundColor: AppTheme.cardLightBlue,
+                        textColor: AppTheme.deepNavy,
+                      ),
+                      AdvisorBadgeChip(
+                        label: advisorActive ? 'Active' : 'Inactive',
+                        backgroundColor: advisorActive
+                            ? AppTheme.completedGreenBg
+                            : AppTheme.errorBg,
+                        textColor: advisorActive
+                            ? AppTheme.completedGreenText
+                            : AppTheme.errorRed,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _advisorStatCard({
+    required String label,
+    required int count,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) => Card(
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardSoftBlue,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, size: 18, color: AppTheme.primaryColor),
+                ),
+                const Spacer(),
+                Text(
+                  '$count',
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.deepNavy,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.navyBlue,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _advisorInternCard(MorningRow intern) {
+    final id = intern['id']?.toString() ?? '';
+    final email = (intern['email'] as String?) ?? '';
+    final phone = (intern['phone'] as String?) ?? '';
+    final memberships = _where('memberships', 'intern_id', id);
+    final topics = _where('topics', 'intern_id', id);
+
+    final badgeLabels = <String>[];
+    for (final m in memberships) {
+      final group = _byId('groups', m['group_id']);
+      final act = MorningActivityCatalog.byKey(m['activity'] as String?);
+      if (group != null && act != null) {
+        badgeLabels.add('${group['name']} · ${act.label}');
+      } else if (group != null) {
+        badgeLabels.add('${group['name']}');
+      }
+    }
+    if (topics.isNotEmpty) {
+      badgeLabels.add(
+        '${topics.length} ${topics.length == 1 ? 'assignment' : 'assignments'}',
+      );
+    }
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        leading: StoredAvatar(
+          photoPath: intern['photo_url'] as String?,
+          backgroundColor: AppTheme.cardLightBlue,
+          child: const Icon(Icons.person_outline, color: AppTheme.navyBlue),
+        ),
+        title: Text(
+          _name(id),
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (email.isNotEmpty) Text(email),
+            if (phone.isNotEmpty)
+              Text(phone, style: Theme.of(context).textTheme.bodySmall),
+            if (badgeLabels.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final label in badgeLabels.take(2))
+                    AdvisorBadgeChip(label: label),
+                ],
+              ),
+            ],
+          ],
+        ),
+        isThreeLine: email.isNotEmpty || badgeLabels.isNotEmpty,
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _internDetails(intern),
+      ),
+    );
+  }
+
+  Widget _advisorGroupCard(MorningRow group) {
+    final groupId = group['id']?.toString() ?? '';
+    final groupName = group['name']?.toString() ?? 'Group';
+    final dayLabel = (group['day_label'] as String?)?.trim();
+    final memberships = _where('memberships', 'group_id', groupId);
+    final activityEntries = <(String internName, String activityLabel)>[];
+    for (final m in memberships) {
+      final act = MorningActivityCatalog.byKey(m['activity'] as String?);
+      if (act != null) {
+        activityEntries.add((_name(m['intern_id']), act.label));
+      }
+    }
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _groupDetails(group),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardSoftBlue,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.groups_outlined,
+                      color: AppTheme.primaryColor,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          groupName,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.deepNavy,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            AdvisorBadgeChip(
+                              label:
+                                  '${memberships.length} ${memberships.length == 1 ? 'intern' : 'interns'}',
+                              icon: Icons.people_outline,
+                            ),
+                            if (dayLabel != null && dayLabel.isNotEmpty)
+                              AdvisorBadgeChip(
+                                label: dayLabel,
+                                icon: Icons.today_outlined,
+                                backgroundColor: AppTheme.cardLightBlue,
+                                textColor: AppTheme.deepNavy,
+                              ),
+                            if (memberships.isNotEmpty)
+                              AdvisorBadgeChip(
+                                label:
+                                    '${activityEntries.length}/${memberships.length} activities',
+                                backgroundColor:
+                                    activityEntries.length == memberships.length
+                                    ? AppTheme.completedGreenBg
+                                    : AppTheme.pendingYellowBg,
+                                textColor:
+                                    activityEntries.length == memberships.length
+                                    ? AppTheme.completedGreenText
+                                    : AppTheme.pendingYellowText,
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
+              if (activityEntries.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                const Divider(height: 1),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final item in activityEntries.take(4))
+                      Text(
+                        '${item.$1}: ${item.$2}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.mutedText,
+                        ),
+                      ),
+                    if (activityEntries.length > 4)
+                      Text(
+                        '+${activityEntries.length - 4} more',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _advisorMorningSessionCard(MorningRow assignment) {
+    final assignmentId = assignment['id']?.toString() ?? '';
+    final session = _byId('sessions', assignment['session_id']);
+    final participants = _where('participants', 'assignment_id', assignmentId);
+    final status =
+        (assignment['status'] as String?) ??
+        (session?['status'] as String?) ??
+        'scheduled';
+    final dayLabel =
+        ((assignment['day_label'] as String?)?.trim().isNotEmpty == true
+            ? assignment['day_label'] as String
+            : session?['day_label'] as String?) ??
+        '';
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => AdvisorMorningSessionDetailScreen(
+              assignmentId: assignmentId,
+              initialAssignment: assignment,
+              revision: _revision,
+              role: widget.role,
+              userId: widget.userId,
+              reloadWorkspace: _reload,
+              runCommand: _save,
+              getAssignmentById: (id) => _byId('assignments', id),
+              getSessionById: (id) => _byId('sessions', id),
+              getParticipantsForAssignment: (id) =>
+                  _where('participants', 'assignment_id', id),
+              getInternById: (id) => _byId('people', id),
+              getGroupById: (id) => _byId('groups', id),
+              formatDate: _date,
+              onOpenGroup: _groupDetails,
+            ),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardSoftBlue,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.wb_sunny_outlined,
+                      color: AppTheme.primaryColor,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          assignment['group_name']?.toString() ?? 'Group Session',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.deepNavy,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            if (session != null)
+                              AdvisorBadgeChip(
+                                label: _date(session['session_date']),
+                                icon: Icons.calendar_today_outlined,
+                              ),
+                            if (dayLabel.trim().isNotEmpty)
+                              AdvisorBadgeChip(
+                                label: dayLabel.trim(),
+                                icon: Icons.today_outlined,
+                                backgroundColor: AppTheme.cardLightBlue,
+                                textColor: AppTheme.deepNavy,
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  AdvisorBadgeChip(
+                    label: status[0].toUpperCase() + status.substring(1),
+                    backgroundColor: status == 'completed'
+                        ? AppTheme.completedGreenBg
+                        : status == 'cancelled'
+                        ? AppTheme.errorBg
+                        : AppTheme.pendingYellowBg,
+                    textColor: status == 'completed'
+                        ? AppTheme.completedGreenText
+                        : status == 'cancelled'
+                        ? AppTheme.errorRed
+                        : AppTheme.pendingYellowText,
+                  ),
+                ],
+              ),
+              if (participants.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                const Divider(height: 1),
+                const SizedBox(height: 8),
+                for (final p in participants)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        Icon(
+                          p['status'] == 'completed'
+                              ? Icons.check_circle_rounded
+                              : Icons.circle_outlined,
+                          size: 14,
+                          color: p['status'] == 'completed'
+                              ? AppTheme.completedGreenText
+                              : AppTheme.primaryColor,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${_name(p['intern_id'])} – ${MorningActivityCatalog.labelFor((p['activity'] as String?) ?? (assignment['category'] as String?))}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.navyBlue,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _advisorHomeWidgets() {
+    final interns = _advisorInterns;
+    final groups = _rows('groups');
+    final assignments = _rows('assignments');
+    return [
+      _advisorHeaderCard(),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: _advisorStatCard(
+              label: 'Assigned interns',
+              count: interns.length,
+              icon: Icons.people_outline,
+              onTap: () => setState(() => _tab = 1),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _advisorStatCard(
+              label: 'Groups',
+              count: groups.length,
+              icon: Icons.groups_outlined,
+              onTap: () => setState(() => _tab = 2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _advisorStatCard(
+              label: 'Sessions',
+              count: assignments.length,
+              icon: Icons.calendar_month_outlined,
+              onTap: () => setState(() => _tab = 3),
+            ),
+          ),
+        ],
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Assigned Interns',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            if (interns.isNotEmpty)
+              TextButton(
+                onPressed: () => setState(() => _tab = 1),
+                child: Text('View all (${interns.length})'),
+              ),
+          ],
+        ),
+      ),
+      if (interns.isEmpty)
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(18),
+            child: Text(
+              'No interns assigned yet. Normal users who select you during signup will appear here automatically.',
+            ),
+          ),
+        )
+      else
+        for (final intern in interns.take(4)) _advisorInternCard(intern),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Assigned groups',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            TextButton.icon(
+              onPressed: _saving ? null : () => _editGroup(),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('New'),
+            ),
+          ],
+        ),
+      ),
+      if (groups.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              children: [
+                const Text('No groups created yet.'),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _saving ? null : () => _editGroup(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Create Group'),
+                ),
+              ],
+            ),
+          ),
+        )
+      else
+        for (final group in groups) _advisorGroupCard(group),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Morning sessions',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            TextButton(
+              onPressed: () => setState(() => _tab = 3),
+              child: const Text('Manage'),
+            ),
+          ],
+        ),
+      ),
+      if (assignments.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Row(
+              children: [
+                const Icon(Icons.wb_sunny_outlined, color: AppTheme.mutedText),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text('No morning sessions assigned yet.'),
+                ),
+                TextButton(
+                  onPressed: () => _openAssignMorningSession(),
+                  child: const Text('Assign'),
+                ),
+              ],
+            ),
+          ),
+        )
+      else
+        for (final assignment in assignments.take(3))
+          _advisorMorningSessionCard(assignment),
+    ];
+  }
+
+  List<Widget> _advisorInternsTab() {
+    final allInterns = _advisorInterns;
+    final filtered = _internSearch.isEmpty
+        ? allInterns
+        : allInterns.where((row) {
+            final q = _internSearch.toLowerCase();
+            final name = _name(row['id']).toLowerCase();
+            final email = (row['email'] as String? ?? '').toLowerCase();
+            return name.contains(q) || email.contains(q);
+          }).toList();
+
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Assigned Interns (${allInterns.length})',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (allInterns.length > 5) ...[
+        TextField(
+          decoration: InputDecoration(
+            hintText: 'Search interns by name or email...',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: _internSearch.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.clear),
+                    onPressed: () => setState(() => _internSearch = ''),
+                  ),
+          ),
+          onChanged: (value) => setState(() => _internSearch = value.trim()),
+        ),
+        const SizedBox(height: 10),
+      ],
+      if (allInterns.isEmpty)
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              children: [
+                Icon(Icons.people_outline, size: 38, color: AppTheme.mutedText),
+                SizedBox(height: 10),
+                Text(
+                  'No interns assigned to you yet',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'When normal users select you as their Advisor during signup, they will appear here automatically.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        )
+      else if (filtered.isEmpty)
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(20),
+            child: Text('No interns match your search.'),
+          ),
+        )
+      else
+        for (final intern in filtered) _advisorInternCard(intern),
+    ];
+  }
+
+  List<Widget> _advisorGroupsTab() {
+    final groups = _rows('groups');
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'My Groups (${groups.length})',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            ElevatedButton.icon(
+              onPressed: _saving ? null : () => _editGroup(),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Create Group'),
+            ),
+          ],
+        ),
+      ),
+      if (groups.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.groups_outlined,
+                  size: 40,
+                  color: AppTheme.primaryColor,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'No groups created yet',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Create a group to organize interns for Morning Sessions and assign each intern a specific activity.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton.icon(
+                  onPressed: _saving ? null : () => _editGroup(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Create Group'),
+                ),
+              ],
+            ),
+          ),
+        )
+      else
+        for (final group in groups) _advisorGroupCard(group),
+    ];
+  }
+
+  List<Widget> _advisorSessionsTab() {
+    final assignments = _rows('assignments').toList();
+    assignments.sort((a, b) {
+      final da = _byId('sessions', a['session_id'])?['session_date']?.toString() ?? '';
+      final db = _byId('sessions', b['session_id'])?['session_date']?.toString() ?? '';
+      return db.compareTo(da);
+    });
+
+    final assignedSessionIds = assignments
+        .map((a) => a['session_id']?.toString())
+        .whereType<String>()
+        .toSet();
+    final pendingSessions = _rows('sessions')
+        .where(
+          (s) =>
+              s['status'] == 'scheduled' &&
+              !assignedSessionIds.contains(s['id']?.toString()),
+        )
+        .toList();
+
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Morning Sessions',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            ElevatedButton.icon(
+              onPressed: _saving ? null : () => _openAssignMorningSession(),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Assign Session'),
+            ),
+          ],
+        ),
+      ),
+      if (pendingSessions.isNotEmpty) ...[
+        _section('Scheduled Dates Awaiting Group Assignment', [
+          for (final session in pendingSessions)
+            Card(
+              child: ListTile(
+                leading: const Icon(
+                  Icons.event_available_outlined,
+                  color: AppTheme.primaryColor,
+                ),
+                title: Text(_date(session['session_date'])),
+                subtitle: Text(
+                  (session['day_label'] as String?)?.isNotEmpty == true
+                      ? '${session['day_label']} · Scheduled'
+                      : 'Scheduled · Tap to assign a group',
+                ),
+                trailing: TextButton(
+                  onPressed: _saving
+                      ? null
+                      : () => _openAssignMorningSession(
+                            initialSession: session,
+                          ),
+                  child: const Text('Assign Group'),
+                ),
+              ),
+            ),
+        ]),
+        const SizedBox(height: 8),
+      ],
+      if (assignments.isEmpty && pendingSessions.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.event_note_outlined,
+                  size: 42,
+                  color: AppTheme.primaryColor,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'No Morning Sessions Assigned Yet',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Assign a group and date to schedule Morning Session activities for your interns.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton.icon(
+                  onPressed: _saving ? null : () => _openAssignMorningSession(),
+                  icon: const Icon(Icons.event_available_outlined),
+                  label: const Text('Assign Morning Session'),
+                ),
+              ],
+            ),
+          ),
+        )
+      else if (assignments.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+          child: Text(
+            'Assigned Morning Sessions (${assignments.length})',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        for (final assignment in assignments)
+          _advisorMorningSessionCard(assignment),
+      ],
+    ];
+  }
 
   List<Widget> _content() {
     if (_tab == 0) return _home();
-    if ((_admin && _tab == 2) || (!_admin && _tab == 3)) {
+    if (_advisor && _tab == 3) return _advisorSessionsTab();
+    if (_admin && _tab == 2) {
+      return [
+        _section(
+          'Morning sessions',
+          _rows('sessions').map(_sessionTile).toList(),
+        ),
+      ];
+    }
+    if (!_admin && !_advisor && _tab == 3) {
       return [
         _section(
           'Morning sessions',
@@ -873,33 +1712,8 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         ),
       ];
     }
-    if (_advisor && _tab == 1) {
-      return [
-        _section(
-          'My interns',
-          _people('user')
-              .map((row) => _person(row, onTap: () => _internDetails(row)))
-              .toList(),
-        ),
-      ];
-    }
-    if (_advisor && _tab == 2) {
-      return [
-        _section('My groups', [
-          for (final group in _rows('groups'))
-            Card(
-              child: ListTile(
-                title: Text('${group['code']} · ${group['name']}'),
-                subtitle: Text(
-                  '${_where('memberships', 'group_id', group['id']).length} interns',
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _groupDetails(group),
-              ),
-            ),
-        ]),
-      ];
-    }
+    if (_advisor && _tab == 1) return _advisorInternsTab();
+    if (_advisor && _tab == 2) return _advisorGroupsTab();
     if (_tab == 1) {
       return [
         _section(
@@ -908,21 +1722,31 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         ),
         _section('Group session assignments', [
           for (final assignment in _rows('assignments'))
-            Card(
-              child: ListTile(
-                title: Text(assignment['group_name']?.toString() ?? ''),
-                subtitle: Text(
-                  '${_categories[assignment['category']] ?? ''}\n${assignment['content']}',
-                ),
-                trailing: Text(
-                  _date(
-                    _byId(
-                      'sessions',
-                      assignment['session_id'],
-                    )?['session_date'],
+            Builder(
+              builder: (context) {
+                final ownParticipant = _where(
+                  'participants',
+                  'assignment_id',
+                  assignment['id'],
+                ).where((p) => p['intern_id'] == widget.userId).firstOrNull;
+                final activityLabel = _categoryLabel(
+                  ownParticipant?['activity'] ?? assignment['category'],
+                );
+                return Card(
+                  child: ListTile(
+                    title: Text(assignment['group_name']?.toString() ?? ''),
+                    subtitle: Text('$activityLabel\n${assignment['content']}'),
+                    trailing: Text(
+                      _date(
+                        _byId(
+                          'sessions',
+                          assignment['session_id'],
+                        )?['session_date'],
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
         ]),
       ];
@@ -1067,6 +1891,12 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
               onPressed: _saving ? null : () => _editGroup(),
               icon: const Icon(Icons.add),
               label: const Text('Create group'),
+            )
+          : _advisor && _tab == 3
+          ? FloatingActionButton.extended(
+              onPressed: _saving ? null : () => _openAssignMorningSession(),
+              icon: const Icon(Icons.event_available_outlined),
+              label: const Text('Assign session'),
             )
           : null,
       bottomNavigationBar: NavigationBar(

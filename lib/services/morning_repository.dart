@@ -38,6 +38,7 @@ class MorningRepository {
       'memberships': 'morning_memberships',
       'topics': 'morning_topics',
       'assignments': 'morning_group_sessions',
+      'participants': 'morning_participants',
       'notifications': 'morning_notifications',
     };
     const order = {
@@ -45,9 +46,10 @@ class MorningRepository {
       'links': 'advisor_id,intern_id',
       'sessions': 'session_date,id',
       'groups': 'id',
-      'memberships': 'advisor_id,intern_id',
+      'memberships': 'group_id,intern_id',
       'topics': 'created_at,id',
       'assignments': 'id',
+      'participants': 'assignment_id,intern_id',
       'notifications': 'created_at,id',
     };
     final rows = await Future.wait(
