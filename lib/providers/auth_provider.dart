@@ -6,6 +6,7 @@ import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/utils/error_handler.dart';
 import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/services/auth_service.dart';
+import 'package:mini_project/services/morning_push_service.dart';
 import 'package:mini_project/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -174,6 +175,9 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
       );
       if (_generation == generation && !_disposed) {
         _profile = profile;
+        if (profile.isActive) {
+          unawaited(MorningPushService.instance.syncDeviceRegistration());
+        }
       }
     } on AuthAccessException catch (error) {
       if (_generation == generation && !_disposed) {
@@ -469,6 +473,7 @@ class AppAuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     _profileError = null;
     _handlingAuthTransition = true;
     try {
+      await MorningPushService.instance.unregisterDevice();
       await _service.auth.signOut();
       await _acceptSession(null);
       return true;

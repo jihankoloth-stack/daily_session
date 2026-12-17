@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
 import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/providers/auth_provider.dart';
 import 'package:mini_project/screens/morning/advisor_morning_views.dart';
+import 'package:mini_project/services/morning_push_service.dart';
 import 'package:mini_project/services/morning_repository.dart';
 import 'package:mini_project/widgets/stored_avatar.dart';
 import 'package:provider/provider.dart';
@@ -34,6 +36,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
   late final _repository = widget.repository ?? MorningRepository();
   final _revision = ValueNotifier(0);
   StreamSubscription<void>? _changes;
+  StreamSubscription<PushNotificationTap>? _pushTapSub;
   Timer? _refreshTimer;
   Map<String, List<MorningRow>> _data = {};
   String? _error;
@@ -42,6 +45,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
   int _tab = 0;
   int _generation = 0;
   String _internSearch = '';
+  String? _highlightedAssignmentId;
+  late DateTime _calendarMonth;
+  late DateTime _selectedScheduleDate;
   bool get _admin => widget.role == UserRole.admin;
   bool get _advisor => widget.role == UserRole.advisor;
   List<MorningRow> _rows(String key) => _data[key] ?? const [];
@@ -85,12 +91,41 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         : (person?['email'] as String?) ?? 'Account';
   }
 
+  DateTime _istTodayDateOnly() => DateUtils.dateOnly(
+    DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30)),
+  );
+
+  String _dateKey(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
   @override
   void initState() {
     super.initState();
+    final today = _istTodayDateOnly();
+    _selectedScheduleDate = today;
+    _calendarMonth = DateTime(today.year, today.month);
     WidgetsBinding.instance.addObserver(this);
     _reload();
     _changes = _repository.watch(widget.userId).listen((_) => _queueReload());
+    _pushTapSub = MorningPushService.instance.taps.listen(_handlePushTap);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final pending = MorningPushService.instance.consumePendingTap();
+      if (pending != null && mounted) {
+        _handlePushTap(pending);
+      }
+    });
+  }
+
+  void _handlePushTap(PushNotificationTap tap) {
+    if (!mounted) return;
+    setState(() {
+      _tab = 0;
+      _highlightedAssignmentId = tap.assignmentId;
+    });
+    if (tap.notificationId != null) {
+      unawaited(_repository.markRead(tap.notificationId!));
+    }
+    unawaited(_reload());
   }
 
   void _queueReload() {
@@ -108,6 +143,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
     unawaited(_changes?.cancel());
+    unawaited(_pushTapSub?.cancel());
     _revision.dispose();
     super.dispose();
   }
@@ -162,6 +198,12 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     _revision.value++;
     try {
       await _repository.command(action, args);
+      if (action == 'assign_group_session' ||
+          action == 'publish_group' ||
+          action == 'set_member_activity' ||
+          action == 'schedule') {
+        unawaited(_repository.triggerPushDispatch());
+      }
       await _reload();
       return true;
     } catch (error) {
@@ -445,21 +487,6 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     }
   }
 
-  Widget _person(MorningRow person, {VoidCallback? onTap, String? subtitle}) =>
-      Card(
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          leading: StoredAvatar(
-            photoPath: person['photo_url'] as String?,
-            child: const Icon(Icons.person_outline),
-          ),
-          title: Text(_name(person['id'])),
-          subtitle: Text(subtitle ?? person['email']?.toString() ?? ''),
-          trailing: onTap == null ? null : const Icon(Icons.chevron_right),
-          onTap: onTap,
-        ),
-      );
-
   Widget _advisorCard(MorningRow advisor, {VoidCallback? onTap}) {
     final assignedCount = _assignedUsersForAdvisor(advisor['id']).length;
     final email = advisor['email']?.toString() ?? '';
@@ -686,6 +713,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
   Future<void> _openAssignMorningSession({
     MorningRow? initialGroup,
     MorningRow? initialSession,
+    DateTime? initialDate,
   }) async {
     await showAssignMorningSessionSheet(
       context: context,
@@ -697,6 +725,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       runCommand: _save,
       initialGroup: initialGroup,
       initialSession: initialSession,
+      initialDate: initialDate,
     );
   }
 
@@ -798,18 +827,8 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       ),
     ],
     if (_advisor) ..._advisorHomeWidgets(),
-    if (!_admin && !_advisor) ...[
-      if (_byId('people', widget.userId) case final person?) _person(person),
-      _section(
-        'My advisors',
-        _people('advisor').map((row) => _person(row)).toList(),
-      ),
-      _section(
-        'Latest assignments',
-        _rows('topics').take(2).map(_topicTile).toList(),
-      ),
-    ],
-    if (!_advisor)
+    if (!_admin && !_advisor) ..._userHomeWidgets(),
+    if (_admin)
       _section(
         'Morning sessions',
         _rows('sessions')
@@ -819,6 +838,281 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
             .toList(),
       ),
   ];
+
+  List<Widget> _userHomeWidgets() {
+    final todayKey = _dateKey(_istTodayDateOnly());
+    final ownAdvisors = _people('advisor');
+
+    final userEntries = <({
+      MorningRow assignment,
+      MorningRow? session,
+      MorningRow? participant,
+      String dateKey,
+      String activityLabel,
+    })>[];
+
+    for (final assignment in _rows('assignments')) {
+      if (assignment['status'] == 'cancelled') continue;
+      final session = _byId('sessions', assignment['session_id']);
+      if (session == null || session['status'] == 'cancelled') continue;
+      final rawDate = session['session_date']?.toString() ?? '';
+      if (rawDate.length < 10) continue;
+      final dateKey = rawDate.substring(0, 10);
+
+      final ownParticipant = _where(
+        'participants',
+        'assignment_id',
+        assignment['id'],
+      ).where((p) => p['intern_id'] == widget.userId).firstOrNull;
+      if (ownParticipant == null) continue;
+
+      final activityKey =
+          (ownParticipant['activity'] as String?) ??
+          (assignment['category'] as String?);
+      final activityLabel = MorningActivityCatalog.labelFor(
+        activityKey,
+        fallback: 'Morning Activity',
+      );
+      userEntries.add((
+        assignment: assignment,
+        session: session,
+        participant: ownParticipant,
+        dateKey: dateKey,
+        activityLabel: activityLabel,
+      ));
+    }
+
+    userEntries.sort((a, b) => a.dateKey.compareTo(b.dateKey));
+    final todayItems =
+        userEntries.where((e) => e.dateKey == todayKey).toList();
+    final upcomingItems =
+        userEntries.where((e) => e.dateKey.compareTo(todayKey) > 0).toList();
+
+    Widget activityHeroCard(({
+      MorningRow assignment,
+      MorningRow? session,
+      MorningRow? participant,
+      String dateKey,
+      String activityLabel,
+    }) item) {
+      final isHighlighted =
+          _highlightedAssignmentId != null &&
+          item.assignment['id']?.toString() == _highlightedAssignmentId;
+      final groupName = item.assignment['group_name']?.toString() ?? 'Group';
+      final dayLabel = (item.assignment['day_label'] as String?)?.trim() ?? '';
+      final pStatus = item.participant?['status']?.toString() ?? 'pending';
+      final notes = (item.participant?['notes'] as String?)?.trim() ?? '';
+
+      return Card(
+        color: AppTheme.navyBlue,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: isHighlighted
+              ? const BorderSide(color: AppTheme.primaryColor, width: 2.5)
+              : BorderSide.none,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      "Today's Activity",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  AdvisorBadgeChip(
+                    label: pStatus == 'completed' ? 'Completed' : 'Scheduled',
+                    backgroundColor: pStatus == 'completed'
+                        ? AppTheme.completedGreenBg
+                        : AppTheme.pendingYellowBg,
+                    textColor: pStatus == 'completed'
+                        ? AppTheme.completedGreenText
+                        : AppTheme.pendingYellowText,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                item.activityLabel,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                dayLabel.isNotEmpty
+                    ? '$groupName · $dayLabel · ${_date(item.dateKey)}'
+                    : '$groupName · ${_date(item.dateKey)}',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              if (notes.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  notes,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.9),
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    return [
+      const SizedBox(height: 10),
+      if (todayItems.isNotEmpty)
+        for (final item in todayItems) activityHeroCard(item)
+      else
+        Card(
+          color: AppTheme.cardSoftBlue,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  "Today's Activity",
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primaryColor,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'No activity scheduled for today',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.deepNavy,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  upcomingItems.isNotEmpty
+                      ? 'Your next scheduled activity is shown below.'
+                      : 'Check back once your advisor schedules your group.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+      _section(
+        'Upcoming Activity',
+        upcomingItems.isEmpty
+            ? [
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(18),
+                    child: Text('No upcoming activities scheduled yet.'),
+                  ),
+                ),
+              ]
+            : [
+                for (final item in upcomingItems)
+                  Card(
+                    shape:
+                        _highlightedAssignmentId != null &&
+                            item.assignment['id']?.toString() ==
+                                _highlightedAssignmentId
+                        ? RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: const BorderSide(
+                              color: AppTheme.primaryColor,
+                              width: 2,
+                            ),
+                          )
+                        : null,
+                    child: ListTile(
+                      leading: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: AppTheme.cardSoftBlue,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          MorningActivityCatalog.byKey(
+                                (item.participant?['activity'] as String?) ??
+                                    (item.assignment['category'] as String?),
+                              )?.icon ??
+                              Icons.wb_sunny_outlined,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
+                      title: Text(
+                        item.activityLabel,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.deepNavy,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${item.assignment['group_name'] ?? 'Group'} · ${_date(item.dateKey)}',
+                      ),
+                      trailing: AdvisorBadgeChip(
+                        label: _date(item.dateKey),
+                        icon: Icons.event_outlined,
+                      ),
+                    ),
+                  ),
+              ],
+      ),
+      if (_rows('topics').isNotEmpty)
+        _section(
+          'Assigned topics',
+          _rows('topics').take(3).map(_topicTile).toList(),
+        ),
+      if (ownAdvisors.isNotEmpty)
+        _section('My Advisor', [
+          for (final adv in ownAdvisors)
+            Card(
+              child: ListTile(
+                leading: StoredAvatar(
+                  photoPath: adv['photo_url'] as String?,
+                  backgroundColor: AppTheme.cardLightBlue,
+                  child: const Icon(
+                    Icons.verified_user_outlined,
+                    color: AppTheme.navyBlue,
+                  ),
+                ),
+                title: Text(
+                  _name(adv['id']),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text('Assigned Advisor'),
+              ),
+            ),
+        ]),
+    ];
+  }
 
   AppAuthProvider? _tryReadAuth() {
     try {
@@ -834,74 +1128,32 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     final advisorName = person != null
         ? _name(person['id'])
         : (auth?.displayName ?? 'Advisor');
-    final advisorEmail =
-        (person?['email'] as String?) ?? (auth?.email ?? '');
-    final advisorActive =
-        (person?['status'] as String? ?? 'active') == 'active';
 
     return Card(
       color: AppTheme.navyBlue,
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             StoredAvatar(
-              radius: 28,
+              radius: 24,
               photoPath: person?['photo_url'] as String?,
               backgroundColor: Colors.white.withValues(alpha: 0.16),
               child: const Icon(
                 Icons.person_outline,
                 color: Colors.white,
-                size: 28,
+                size: 24,
               ),
             ),
             const SizedBox(width: 14),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    advisorName,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  if (advisorEmail.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      advisorEmail,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.85),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      AdvisorBadgeChip(
-                        label: 'Advisor',
-                        icon: Icons.verified_user_outlined,
-                        backgroundColor: AppTheme.cardLightBlue,
-                        textColor: AppTheme.deepNavy,
-                      ),
-                      AdvisorBadgeChip(
-                        label: advisorActive ? 'Active' : 'Inactive',
-                        backgroundColor: advisorActive
-                            ? AppTheme.completedGreenBg
-                            : AppTheme.errorBg,
-                        textColor: advisorActive
-                            ? AppTheme.completedGreenText
-                            : AppTheme.errorRed,
-                      ),
-                    ],
-                  ),
-                ],
+              child: Text(
+                advisorName,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ],
@@ -963,7 +1215,6 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
 
   Widget _advisorInternCard(MorningRow intern) {
     final id = intern['id']?.toString() ?? '';
-    final email = (intern['email'] as String?) ?? '';
     final phone = (intern['phone'] as String?) ?? '';
     final memberships = _where('memberships', 'intern_id', id);
     final topics = _where('topics', 'intern_id', id);
@@ -996,30 +1247,69 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
           _name(id),
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (email.isNotEmpty) Text(email),
-            if (phone.isNotEmpty)
-              Text(phone, style: Theme.of(context).textTheme.bodySmall),
-            if (badgeLabels.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
+        subtitle: (phone.isEmpty && badgeLabels.isEmpty)
+            ? null
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final label in badgeLabels.take(2))
-                    AdvisorBadgeChip(label: label),
+                  if (phone.isNotEmpty)
+                    Text(phone, style: Theme.of(context).textTheme.bodySmall),
+                  if (badgeLabels.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final label in badgeLabels.take(2))
+                          AdvisorBadgeChip(label: label),
+                      ],
+                    ),
+                  ],
                 ],
               ),
-            ],
-          ],
-        ),
-        isThreeLine: email.isNotEmpty || badgeLabels.isNotEmpty,
+        isThreeLine: badgeLabels.isNotEmpty && phone.isNotEmpty,
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _internDetails(intern),
       ),
     );
+  }
+
+  DateTime? _assignedDateForGroup(String groupId) {
+    final today = _istTodayDateOnly();
+    final upcoming = <({DateTime date, String createdAt})>[];
+    final past = <({DateTime date, String createdAt})>[];
+
+    for (final a in _where('assignments', 'group_id', groupId)) {
+      if (a['status'] != 'scheduled') continue;
+      final session = _byId('sessions', a['session_id']);
+      if (session == null || session['status'] == 'cancelled') continue;
+      final raw = session['session_date']?.toString();
+      final parsed = raw == null ? null : DateTime.tryParse(raw);
+      if (parsed == null) continue;
+      final dateOnly = DateUtils.dateOnly(parsed);
+      final createdAt = a['created_at']?.toString() ?? '';
+      if (!dateOnly.isBefore(today)) {
+        upcoming.add((date: dateOnly, createdAt: createdAt));
+      } else {
+        past.add((date: dateOnly, createdAt: createdAt));
+      }
+    }
+
+    if (upcoming.isNotEmpty) {
+      upcoming.sort((a, b) {
+        final byCreated = b.createdAt.compareTo(a.createdAt);
+        return byCreated != 0 ? byCreated : a.date.compareTo(b.date);
+      });
+      return upcoming.first.date;
+    }
+    if (past.isNotEmpty) {
+      past.sort((a, b) {
+        final byCreated = b.createdAt.compareTo(a.createdAt);
+        return byCreated != 0 ? byCreated : b.date.compareTo(a.date);
+      });
+      return past.first.date;
+    }
+    return null;
   }
 
   Widget _advisorGroupCard(MorningRow group) {
@@ -1027,13 +1317,21 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     final groupName = group['name']?.toString() ?? 'Group';
     final dayLabel = (group['day_label'] as String?)?.trim();
     final memberships = _where('memberships', 'group_id', groupId);
-    final activityEntries = <(String internName, String activityLabel)>[];
+    final memberRows = <(String internName, String? activityLabel)>[];
+    var assignedActivityCount = 0;
     for (final m in memberships) {
       final act = MorningActivityCatalog.byKey(m['activity'] as String?);
-      if (act != null) {
-        activityEntries.add((_name(m['intern_id']), act.label));
-      }
+      if (act != null) assignedActivityCount++;
+      memberRows.add((_name(m['intern_id']), act?.label));
     }
+    memberRows.sort(
+      (a, b) => a.$1.toLowerCase().compareTo(b.$1.toLowerCase()),
+    );
+
+    final assignedDate = _assignedDateForGroup(groupId);
+    final assignedDateLabel = assignedDate != null
+        ? 'Assigned Date: ${DateFormat('d MMMM y').format(assignedDate)}'
+        : 'Date not scheduled';
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -1071,7 +1369,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                             color: AppTheme.deepNavy,
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Wrap(
                           spacing: 6,
                           runSpacing: 4,
@@ -1091,13 +1389,13 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                             if (memberships.isNotEmpty)
                               AdvisorBadgeChip(
                                 label:
-                                    '${activityEntries.length}/${memberships.length} activities',
+                                    '$assignedActivityCount/${memberships.length} activities',
                                 backgroundColor:
-                                    activityEntries.length == memberships.length
+                                    assignedActivityCount == memberships.length
                                     ? AppTheme.completedGreenBg
                                     : AppTheme.pendingYellowBg,
                                 textColor:
-                                    activityEntries.length == memberships.length
+                                    assignedActivityCount == memberships.length
                                     ? AppTheme.completedGreenText
                                     : AppTheme.pendingYellowText,
                               ),
@@ -1109,35 +1407,68 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                   const Icon(Icons.chevron_right),
                 ],
               ),
-              if (activityEntries.isNotEmpty) ...[
+              if (memberRows.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 const Divider(height: 1),
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    for (final item in activityEntries.take(4))
-                      Text(
-                        '${item.$1}: ${item.$2}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.mutedText,
-                        ),
-                      ),
-                    if (activityEntries.length > 4)
-                      Text(
-                        '+${activityEntries.length - 4} more',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                for (final item in memberRows)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.circle,
+                          size: 6,
                           color: AppTheme.primaryColor,
                         ),
-                      ),
-                  ],
-                ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            item.$2 == null
+                                ? item.$1
+                                : '${item.$1} — ${item.$2}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: item.$2 == null
+                                  ? AppTheme.mutedText
+                                  : AppTheme.navyBlue,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
+              const SizedBox(height: 8),
+              const Divider(height: 1),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(
+                    Icons.calendar_today_outlined,
+                    size: 14,
+                    color: assignedDate != null
+                        ? AppTheme.primaryColor
+                        : AppTheme.mutedText,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      assignedDateLabel,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: assignedDate != null
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: assignedDate != null
+                            ? AppTheme.navyBlue
+                            : AppTheme.mutedText,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -1303,7 +1634,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         children: [
           Expanded(
             child: _advisorStatCard(
-              label: 'Assigned interns',
+              label: 'Assigned Interns',
               count: interns.length,
               icon: Icons.people_outline,
               onTap: () => setState(() => _tab = 1),
@@ -1335,36 +1666,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
           children: [
             Expanded(
               child: Text(
-                'Assigned Interns',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            if (interns.isNotEmpty)
-              TextButton(
-                onPressed: () => setState(() => _tab = 1),
-                child: Text('View all (${interns.length})'),
-              ),
-          ],
-        ),
-      ),
-      if (interns.isEmpty)
-        const Card(
-          child: Padding(
-            padding: EdgeInsets.all(18),
-            child: Text(
-              'No interns assigned yet. Normal users who select you during signup will appear here automatically.',
-            ),
-          ),
-        )
-      else
-        for (final intern in interns.take(4)) _advisorInternCard(intern),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Assigned groups',
+                'Assigned Groups',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
@@ -1444,8 +1746,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         : allInterns.where((row) {
             final q = _internSearch.toLowerCase();
             final name = _name(row['id']).toLowerCase();
-            final email = (row['email'] as String? ?? '').toLowerCase();
-            return name.contains(q) || email.contains(q);
+            return name.contains(q);
           }).toList();
 
     return [
@@ -1569,12 +1870,192 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     ];
   }
 
+  Widget _buildAdvisorCalendarCard(Map<String, int> countByDate) {
+    final today = _istTodayDateOnly();
+    final todayKey = _dateKey(today);
+    final selectedKey = _dateKey(_selectedScheduleDate);
+    final monthStart = DateTime(_calendarMonth.year, _calendarMonth.month, 1);
+    final daysInMonth = DateUtils.getDaysInMonth(
+      _calendarMonth.year,
+      _calendarMonth.month,
+    );
+    final leadingBlanks = (monthStart.weekday - DateTime.monday) % 7;
+    const monthNames = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    const weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final totalCells = ((leadingBlanks + daysInMonth + 6) ~/ 7) * 7;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'Previous month',
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: () {
+                    setState(() {
+                      _calendarMonth = DateTime(
+                        _calendarMonth.year,
+                        _calendarMonth.month - 1,
+                      );
+                    });
+                  },
+                ),
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      '${monthNames[_calendarMonth.month - 1]} ${_calendarMonth.year}',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.deepNavy,
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Next month',
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: () {
+                    setState(() {
+                      _calendarMonth = DateTime(
+                        _calendarMonth.year,
+                        _calendarMonth.month + 1,
+                      );
+                    });
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                for (final w in weekdays)
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        w,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.mutedText,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            for (var weekStart = 0; weekStart < totalCells; weekStart += 7)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    for (var col = 0; col < 7; col++)
+                      Expanded(
+                        child: Builder(
+                          builder: (context) {
+                            final dayNum = weekStart + col - leadingBlanks + 1;
+                            if (dayNum < 1 || dayNum > daysInMonth) {
+                              return const SizedBox(height: 40);
+                            }
+                            final date = DateTime(
+                              _calendarMonth.year,
+                              _calendarMonth.month,
+                              dayNum,
+                            );
+                            final key = _dateKey(date);
+                            final scheduledCount = countByDate[key] ?? 0;
+                            final isSelected = key == selectedKey;
+                            final isToday = key == todayKey;
+
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () {
+                                setState(() => _selectedScheduleDate = date);
+                              },
+                              child: Container(
+                                height: 40,
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? AppTheme.primaryColor
+                                      : isToday
+                                      ? AppTheme.cardSoftBlue
+                                      : null,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: isToday && !isSelected
+                                      ? Border.all(
+                                          color: AppTheme.primaryColor,
+                                        )
+                                      : null,
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      '$dayNum',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: isSelected
+                                            ? Colors.white
+                                            : AppTheme.deepNavy,
+                                      ),
+                                    ),
+                                    if (scheduledCount > 0)
+                                      Container(
+                                        margin: const EdgeInsets.only(top: 2),
+                                        width: 5,
+                                        height: 5,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: isSelected
+                                              ? Colors.white
+                                              : AppTheme.primaryColor,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   List<Widget> _advisorSessionsTab() {
     final assignments = _rows('assignments').toList();
     assignments.sort((a, b) {
-      final da = _byId('sessions', a['session_id'])?['session_date']?.toString() ?? '';
-      final db = _byId('sessions', b['session_id'])?['session_date']?.toString() ?? '';
-      return db.compareTo(da);
+      final da =
+          _byId('sessions', a['session_id'])?['session_date']?.toString() ?? '';
+      final db =
+          _byId('sessions', b['session_id'])?['session_date']?.toString() ?? '';
+      return da.compareTo(db);
     });
 
     final assignedSessionIds = assignments
@@ -1589,6 +2070,38 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         )
         .toList();
 
+    final countByDate = <String, int>{};
+    for (final a in assignments) {
+      final d =
+          _byId('sessions', a['session_id'])?['session_date']?.toString() ?? '';
+      if (d.length >= 10 && a['status'] != 'cancelled') {
+        final k = d.substring(0, 10);
+        countByDate[k] = (countByDate[k] ?? 0) + 1;
+      }
+    }
+    for (final s in pendingSessions) {
+      final d = s['session_date']?.toString() ?? '';
+      if (d.length >= 10) {
+        final k = d.substring(0, 10);
+        countByDate[k] = (countByDate[k] ?? 0) + 1;
+      }
+    }
+
+    final selectedKey = _dateKey(_selectedScheduleDate);
+    final selectedAssignments = assignments.where((a) {
+      final d =
+          _byId('sessions', a['session_id'])?['session_date']?.toString() ?? '';
+      return d.startsWith(selectedKey);
+    }).toList();
+    final selectedPendingSessions = pendingSessions
+        .where((s) => (s['session_date']?.toString() ?? '').startsWith(selectedKey))
+        .toList();
+    final otherScheduledAssignments = assignments.where((a) {
+      final d =
+          _byId('sessions', a['session_id'])?['session_date']?.toString() ?? '';
+      return !d.startsWith(selectedKey);
+    }).toList();
+
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
@@ -1601,41 +2114,19 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
               ),
             ),
             ElevatedButton.icon(
-              onPressed: _saving ? null : () => _openAssignMorningSession(),
+              onPressed: _saving
+                  ? null
+                  : () => _openAssignMorningSession(
+                        initialDate: _selectedScheduleDate,
+                      ),
               icon: const Icon(Icons.add, size: 18),
               label: const Text('Assign Session'),
             ),
           ],
         ),
       ),
-      if (pendingSessions.isNotEmpty) ...[
-        _section('Scheduled Dates Awaiting Group Assignment', [
-          for (final session in pendingSessions)
-            Card(
-              child: ListTile(
-                leading: const Icon(
-                  Icons.event_available_outlined,
-                  color: AppTheme.primaryColor,
-                ),
-                title: Text(_date(session['session_date'])),
-                subtitle: Text(
-                  (session['day_label'] as String?)?.isNotEmpty == true
-                      ? '${session['day_label']} · Scheduled'
-                      : 'Scheduled · Tap to assign a group',
-                ),
-                trailing: TextButton(
-                  onPressed: _saving
-                      ? null
-                      : () => _openAssignMorningSession(
-                            initialSession: session,
-                          ),
-                  child: const Text('Assign Group'),
-                ),
-              ),
-            ),
-        ]),
-        const SizedBox(height: 8),
-      ],
+      _buildAdvisorCalendarCard(countByDate),
+      const SizedBox(height: 8),
       if (assignments.isEmpty && pendingSessions.isEmpty)
         Card(
           child: Padding(
@@ -1654,13 +2145,17 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Assign a group and date to schedule Morning Session activities for your interns.',
+                  'Pick a date on the calendar and assign one or more groups to schedule Morning Session activities.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 14),
                 ElevatedButton.icon(
-                  onPressed: _saving ? null : () => _openAssignMorningSession(),
+                  onPressed: _saving
+                      ? null
+                      : () => _openAssignMorningSession(
+                            initialDate: _selectedScheduleDate,
+                          ),
                   icon: const Icon(Icons.event_available_outlined),
                   label: const Text('Assign Morning Session'),
                 ),
@@ -1668,16 +2163,125 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
             ),
           ),
         )
-      else if (assignments.isNotEmpty) ...[
+      else ...[
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
-          child: Text(
-            'Assigned Morning Sessions (${assignments.length})',
-            style: Theme.of(context).textTheme.titleMedium,
+          padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Schedule for ${_date(selectedKey)}',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _saving
+                    ? null
+                    : () => _openAssignMorningSession(
+                          initialDate: _selectedScheduleDate,
+                        ),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add Group'),
+              ),
+            ],
           ),
         ),
-        for (final assignment in assignments)
-          _advisorMorningSessionCard(assignment),
+        for (final session in selectedPendingSessions)
+          Card(
+            child: ListTile(
+              leading: const Icon(
+                Icons.event_available_outlined,
+                color: AppTheme.primaryColor,
+              ),
+              title: Text(_date(session['session_date'])),
+              subtitle: Text(
+                (session['day_label'] as String?)?.isNotEmpty == true
+                    ? '${session['day_label']} · Scheduled'
+                    : 'Scheduled · Tap to assign a group',
+              ),
+              trailing: TextButton(
+                onPressed: _saving
+                    ? null
+                    : () => _openAssignMorningSession(
+                          initialSession: session,
+                        ),
+                child: const Text('Assign Group'),
+              ),
+            ),
+          ),
+        if (selectedAssignments.isEmpty && selectedPendingSessions.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.calendar_today_outlined,
+                    color: AppTheme.mutedText,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'No groups scheduled on ${_date(selectedKey)}.',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _saving
+                        ? null
+                        : () => _openAssignMorningSession(
+                              initialDate: _selectedScheduleDate,
+                            ),
+                    child: const Text('Schedule'),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          for (final assignment in selectedAssignments)
+            _advisorMorningSessionCard(assignment),
+        if (otherScheduledAssignments.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+            child: Text(
+              'Other Scheduled Dates (${otherScheduledAssignments.length})',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          for (final assignment in otherScheduledAssignments)
+            Builder(
+              builder: (context) {
+                final session = _byId('sessions', assignment['session_id']);
+                final rawDate = session?['session_date']?.toString() ?? '';
+                final parsed = DateTime.tryParse(rawDate);
+                return Card(
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.event_outlined,
+                      color: AppTheme.primaryColor,
+                    ),
+                    title: Text(
+                      '${_date(rawDate)} · ${assignment['group_name'] ?? 'Group'}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      'Tap to view or edit on calendar',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: parsed == null
+                        ? null
+                        : () {
+                            setState(() {
+                              _selectedScheduleDate = DateUtils.dateOnly(parsed);
+                              _calendarMonth = DateTime(parsed.year, parsed.month);
+                            });
+                          },
+                  ),
+                );
+              },
+            ),
+        ],
       ],
     ];
   }

@@ -52,6 +52,9 @@ class _FixtureRepository extends MorningRepository {
   Stream<void> watch(String userId) => const Stream.empty();
 
   @override
+  Future<void> triggerPushDispatch() async {}
+
+  @override
   Future<Map<String, List<MorningRow>>> load(String role) async => {
     'people': _people,
     'sessions': [
@@ -223,11 +226,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Scenario 1: Advisor header shows actual name and email
+      // Scenario 1: Advisor header shows Advisor's name ONLY (no email clutter),
+      // 3 summary cards (including Assigned Interns = 30), and NO separate Assigned Interns list on Home
       expect(find.text('Advisor Dashboard'), findsOneWidget);
       expect(find.text('Jihad'), findsOneWidget);
-      expect(find.text('jihad@example.invalid'), findsOneWidget);
+      expect(find.text('jihad@example.invalid'), findsNothing);
+      expect(find.text('Assigned Interns'), findsOneWidget);
       expect(find.text('30'), findsOneWidget);
+      expect(find.text('View all (30)'), findsNothing);
+      expect(find.text('Assigned Groups'), findsOneWidget);
 
       // Scenario 7 (empty state first): Sessions tab shows honest empty state with action
       await tester.tap(find.widgetWithText(NavigationDestination, 'Sessions'));
@@ -295,6 +302,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Group 4'), findsOneWidget);
+      expect(find.text('Date not scheduled'), findsOneWidget);
       expect(find.text('3 interns'), findsOneWidget);
       expect(find.text('Fourth Day'), findsOneWidget);
 
@@ -338,9 +346,11 @@ void main() {
       await tester.tap(topicFinder);
       await tester.pumpAndSettle();
 
-      // Both distinct activities visible inside Group 4
+      // Both distinct activities visible inside Group 4, and no intern emails displayed
       expect(find.text('Quote of the Day'), findsOneWidget);
       expect(find.text('Topic Presentation'), findsOneWidget);
+      expect(find.text('nashmiya@example.invalid'), findsNothing);
+      expect(find.text('jishnu@example.invalid'), findsNothing);
 
       // Scenario 5: Close and reopen Group 4 -> assignments persist from repository
       await tester.pageBack();
@@ -357,19 +367,46 @@ void main() {
       await tester.tap(find.text('Save Morning Session'));
       await tester.pumpAndSettle();
 
-      // Back out to Sessions tab and confirm Morning Session + individual activities show
+      // Verify Home Dashboard Assigned Groups card now displays the formatted assigned date
       await tester.pageBack();
       await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Group 4'),
+        200,
+        scrollable: verticalScrollable.last,
+      );
+      expect(find.text('Date not scheduled'), findsNothing);
+      expect(find.byIcon(Icons.calendar_today_outlined), findsWidgets);
+
+      // Back out to Sessions tab and confirm Calendar, Morning Session, push dispatch, and individual activities show
       await tester.tap(find.widgetWithText(NavigationDestination, 'Sessions'));
       await tester.pumpAndSettle();
+      expect(repo.pushDispatchCalls, greaterThanOrEqualTo(1));
       expect(find.text('No Morning Sessions Assigned Yet'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Group 4'),
+        200,
+        scrollable: verticalScrollable.last,
+      );
       expect(find.text('Group 4'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Jishnu – Topic Presentation'),
+        200,
+        scrollable: verticalScrollable.last,
+      );
       expect(find.text('Nashmiya – Quote of the Day'), findsOneWidget);
       expect(find.text('Jishnu – Topic Presentation'), findsOneWidget);
 
       // Scenario 6: Intern details shows clean cards (no old 'Assign Topic' dropdown bar)
       await tester.tap(find.widgetWithText(NavigationDestination, 'Interns'));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byType(TextField),
+        -300,
+        scrollable: verticalScrollable.last,
+      );
       await tester.enterText(find.byType(TextField), 'Nashmiya');
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, 'Nashmiya'));
@@ -377,12 +414,276 @@ void main() {
       expect(find.text('Individual Assignments'), findsOneWidget);
       expect(find.text('Quote of the Day'), findsOneWidget);
       expect(find.text('Assign Topic'), findsNothing);
+      expect(find.text('nashmiya@example.invalid'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Intern Home Dashboard shows Today Activity, Upcoming Activity, and Advisor',
+    (tester) async {
+      final istNow = DateTime.now().toUtc().add(
+        const Duration(hours: 5, minutes: 30),
+      );
+      final today = DateUtils.dateOnly(istNow);
+      final tomorrow = today.add(const Duration(days: 1));
+      String fmt(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+      final repo = _InternHomeRepository(
+        todayKey: fmt(today),
+        tomorrowKey: fmt(tomorrow),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MorningWorkspace(
+            role: UserRole.user,
+            userId: 'intern-ashmil',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Intern Dashboard'), findsOneWidget);
+      expect(find.text("Today's Activity"), findsOneWidget);
+      expect(find.text('Host'), findsOneWidget);
+      expect(find.text('Upcoming Activity'), findsOneWidget);
+      expect(find.text('Tech Related News'), findsOneWidget);
+      expect(find.text('Advisor Jihad'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Advisor Home Assigned Group Cards show each group formatted date or Date not scheduled',
+    (tester) async {
+      final repo = _AdvisorMultiGroupDateRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MorningWorkspace(
+            role: UserRole.advisor,
+            userId: 'advisor-jihad',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final listScrollable = find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      );
+
+      expect(find.text('Group 1'), findsOneWidget);
+      expect(find.text('Assigned Date: 18 December 2026'), findsOneWidget);
+      expect(find.textContaining('Ashmil'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Intern 08'),
+        200,
+        scrollable: listScrollable.last,
+      );
+      expect(find.text('Intern 08'), findsOneWidget);
+      expect(find.textContaining('more interns'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Assigned Date: 19 December 2026'),
+        200,
+        scrollable: listScrollable.last,
+      );
+      expect(find.text('Group 2'), findsWidgets);
+      expect(find.text('Assigned Date: 19 December 2026'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Group 3'),
+        200,
+        scrollable: listScrollable.last,
+      );
+      expect(find.text('Group 3'), findsOneWidget);
+      expect(find.text('Date not scheduled'), findsOneWidget);
+      expect(find.text('ashmil@example.invalid'), findsNothing);
+      expect(find.byIcon(Icons.calendar_today_outlined), findsWidgets);
       expect(tester.takeException(), isNull);
     },
   );
 }
 
+class _AdvisorMultiGroupDateRepository extends MorningRepository {
+  @override
+  Stream<void> watch(String userId) => const Stream.empty();
+
+  @override
+  Future<void> triggerPushDispatch() async {}
+
+  @override
+  Future<Map<String, List<MorningRow>>> load(String role) async => {
+    'people': [
+      {
+        'id': 'advisor-jihad',
+        'role': 'advisor',
+        'status': 'active',
+        'full_name': 'Jihad',
+      },
+      {
+        'id': 'intern-1',
+        'role': 'user',
+        'status': 'active',
+        'advisor_id': 'advisor-jihad',
+        'full_name': 'Ashmil',
+        'email': 'ashmil@example.invalid',
+      },
+      for (var i = 2; i <= 8; i++)
+        {
+          'id': 'intern-$i',
+          'role': 'user',
+          'status': 'active',
+          'advisor_id': 'advisor-jihad',
+          'full_name': 'Intern ${i.toString().padLeft(2, '0')}',
+          'email': 'intern$i@example.invalid',
+        },
+    ],
+    'groups': [
+      {'id': 'g-1', 'advisor_id': 'advisor-jihad', 'code': 'G1', 'name': 'Group 1'},
+      {'id': 'g-2', 'advisor_id': 'advisor-jihad', 'code': 'G2', 'name': 'Group 2'},
+      {'id': 'g-3', 'advisor_id': 'advisor-jihad', 'code': 'G3', 'name': 'Group 3'},
+    ],
+    'memberships': [
+      {
+        'advisor_id': 'advisor-jihad',
+        'group_id': 'g-1',
+        'intern_id': 'intern-1',
+        'activity': 'host',
+      },
+      for (var i = 2; i <= 8; i++)
+        {
+          'advisor_id': 'advisor-jihad',
+          'group_id': 'g-1',
+          'intern_id': 'intern-$i',
+        },
+    ],
+    'sessions': [
+      {
+        'id': 's-1',
+        'advisor_id': 'advisor-jihad',
+        'session_date': '2026-12-18',
+        'status': 'scheduled',
+      },
+      {
+        'id': 's-2',
+        'advisor_id': 'advisor-jihad',
+        'session_date': '2026-12-19',
+        'status': 'scheduled',
+      },
+    ],
+    'assignments': [
+      {
+        'id': 'a-1',
+        'session_id': 's-1',
+        'advisor_id': 'advisor-jihad',
+        'group_id': 'g-1',
+        'group_name': 'Group 1',
+        'status': 'scheduled',
+      },
+      {
+        'id': 'a-2',
+        'session_id': 's-2',
+        'advisor_id': 'advisor-jihad',
+        'group_id': 'g-2',
+        'group_name': 'Group 2',
+        'status': 'scheduled',
+      },
+    ],
+  };
+}
+
+class _InternHomeRepository extends MorningRepository {
+  _InternHomeRepository({required this.todayKey, required this.tomorrowKey});
+
+  final String todayKey;
+  final String tomorrowKey;
+
+  @override
+  Stream<void> watch(String userId) => const Stream.empty();
+
+  @override
+  Future<void> triggerPushDispatch() async {}
+
+  @override
+  Future<Map<String, List<MorningRow>>> load(String role) async => {
+    'people': [
+      {
+        'id': 'advisor-jihad',
+        'role': 'advisor',
+        'status': 'active',
+        'full_name': 'Advisor Jihad',
+      },
+      {
+        'id': 'intern-ashmil',
+        'role': 'user',
+        'status': 'active',
+        'advisor_id': 'advisor-jihad',
+        'full_name': 'Ashmil',
+      },
+    ],
+    'sessions': [
+      {
+        'id': 'sess-today',
+        'advisor_id': 'advisor-jihad',
+        'session_date': todayKey,
+        'status': 'scheduled',
+      },
+      {
+        'id': 'sess-tomorrow',
+        'advisor_id': 'advisor-jihad',
+        'session_date': tomorrowKey,
+        'status': 'scheduled',
+      },
+    ],
+    'assignments': [
+      {
+        'id': 'assign-today',
+        'session_id': 'sess-today',
+        'advisor_id': 'advisor-jihad',
+        'group_id': 'grp-1',
+        'group_name': 'Group 1',
+        'category': 'host',
+        'day_label': 'First Day',
+        'status': 'scheduled',
+      },
+      {
+        'id': 'assign-tomorrow',
+        'session_id': 'sess-tomorrow',
+        'advisor_id': 'advisor-jihad',
+        'group_id': 'grp-1',
+        'group_name': 'Group 1',
+        'category': 'tech_related_news',
+        'day_label': 'Second Day',
+        'status': 'scheduled',
+      },
+    ],
+    'participants': [
+      {
+        'assignment_id': 'assign-today',
+        'intern_id': 'intern-ashmil',
+        'activity': 'host',
+        'status': 'pending',
+      },
+      {
+        'assignment_id': 'assign-tomorrow',
+        'intern_id': 'intern-ashmil',
+        'activity': 'tech_related_news',
+        'status': 'pending',
+      },
+    ],
+  };
+}
+
 class _AdvisorStatefulRepository extends MorningRepository {
+  int pushDispatchCalls = 0;
+
+  @override
+  Future<void> triggerPushDispatch() async {
+    pushDispatchCalls++;
+  }
   late final List<MorningRow> _people = [
     {
       'id': 'advisor-jihad',

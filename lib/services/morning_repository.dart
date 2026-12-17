@@ -113,4 +113,27 @@ class MorningRepository {
   Future<List<MorningRow>> roster(String id) async => List<MorningRow>.from(
     await _client.rpc('morning_group_roster', params: {'target': id}),
   );
+
+  Future<void> registerPushDevice({
+    required String installationId,
+    required String platform,
+    required String? token,
+  }) async {
+    await _client.rpc(
+      'morning_register_push_device',
+      params: {
+        'installation': installationId,
+        'device_platform': platform,
+        'device_token': token,
+      },
+    );
+  }
+
+  Future<void> triggerPushDispatch() async {
+    try {
+      await _client.functions.invoke('morning-push', body: const {});
+    } catch (_) {
+      // Cron job still retries queued deliveries safely if immediate invoke fails.
+    }
+  }
 }

@@ -478,8 +478,7 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
       if (_searchQuery.isEmpty) return true;
       final q = _searchQuery.toLowerCase();
       final name = _displayNameOf(intern).toLowerCase();
-      final email = (intern['email'] as String? ?? '').toLowerCase();
-      return name.contains(q) || email.contains(q);
+      return name.contains(q);
     }).toList();
 
     return Scaffold(
@@ -705,26 +704,12 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          _displayNameOf(intern),
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            color: AppTheme.deepNavy,
-                                          ),
-                                        ),
-                                        if ((intern['email'] as String? ?? '')
-                                            .isNotEmpty)
-                                          Text(
-                                            intern['email'] as String,
-                                            style: Theme.of(
-                                              context,
-                                            ).textTheme.bodySmall,
-                                          ),
-                                      ],
+                                    child: Text(
+                                      _displayNameOf(intern),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.deepNavy,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -942,7 +927,6 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
                   ),
                 ),
                 title: Text(_displayNameOf(intern)),
-                subtitle: Text(intern['email'] as String? ?? ''),
                 trailing: const Icon(Icons.add_circle_outline),
                 onTap: () => Navigator.pop(sheetContext, intern),
               ),
@@ -1245,7 +1229,6 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
     final option = MorningActivityCatalog.byKey(activityKey);
     final notes = (membership['activity_notes'] as String?)?.trim();
     final name = _displayNameOf(intern);
-    final email = (intern['email'] as String?) ?? '';
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -1269,25 +1252,13 @@ class _AdvisorGroupDetailsScreenState extends State<AdvisorGroupDetailsScreen> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.deepNavy,
-                          ),
-                        ),
-                        if (email.isNotEmpty)
-                          Text(
-                            email,
-                            style: Theme.of(context).textTheme.bodySmall,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                      ],
+                    child: Text(
+                      name,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.deepNavy,
+                      ),
                     ),
                   ),
                   PopupMenuButton<String>(
@@ -1453,7 +1424,6 @@ class AdvisorInternDetailsScreen extends StatelessWidget {
 
     final internId = intern['id'] as String;
     final internName = _displayNameOf(intern);
-    final email = (intern['email'] as String?) ?? '';
     final phone = (intern['phone'] as String?) ?? '';
     final isActive = (intern['status'] as String? ?? 'active') == 'active';
 
@@ -1515,13 +1485,6 @@ class AdvisorInternDetailsScreen extends StatelessWidget {
                                 internName,
                                 style: Theme.of(context).textTheme.titleLarge,
                               ),
-                              if (email.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  email,
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
-                              ],
                               if (phone.isNotEmpty) ...[
                                 const SizedBox(height: 2),
                                 Text(
@@ -1794,6 +1757,7 @@ Future<void> showAssignMorningSessionSheet({
   required Future<bool> Function(String action, MorningRow args) runCommand,
   MorningRow? initialGroup,
   MorningRow? initialSession,
+  DateTime? initialDate,
 }) async {
   final eligibleGroups = groups
       .where((g) => getMembershipsForGroup(g['id'] as String).isNotEmpty)
@@ -1818,7 +1782,7 @@ Future<void> showAssignMorningSessionSheet({
   String? selectedSessionId = initialSession?['id'] as String?;
   DateTime selectedDate =
       DateTime.tryParse(initialSession?['session_date']?.toString() ?? '') ??
-      now;
+      (initialDate != null ? DateUtils.dateOnly(initialDate) : now);
   final dayController = TextEditingController(
     text:
         (initialSession?['day_label'] as String?) ??
@@ -2066,9 +2030,8 @@ Future<void> showAssignMorningSessionSheet({
                           ? null
                           : () async {
                               setModalState(() => saving = true);
-                              final dateKey = selectedDate
-                                  .toIso8601String()
-                                  .substring(0, 10);
+                              final dateKey =
+                                  '${selectedDate.year.toString().padLeft(4, '0')}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}';
                               final overridesPayload = activityOverrides.entries
                                   .where((e) => e.value.activity != null)
                                   .map(

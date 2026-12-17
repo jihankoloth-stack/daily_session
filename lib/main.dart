@@ -7,6 +7,7 @@ import 'package:mini_project/core/theme/app_theme.dart';
 import 'package:mini_project/providers/auth_provider.dart';
 import 'package:mini_project/providers/session_provider.dart';
 import 'package:mini_project/providers/student_provider.dart';
+import 'package:mini_project/services/morning_push_service.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -22,6 +23,7 @@ Future<void> main() async {
       defaultValue: 'sb_publishable_0z8lOCZTE7bOdTKPCW4pyw_o9vO-WmC',
     ),
   );
+  await MorningPushService.instance.initialize();
   runApp(const JKapp());
 }
 
