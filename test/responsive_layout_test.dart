@@ -66,7 +66,34 @@ void main() {
     );
     expect(auth.initialized, isTrue);
     expect(tester.takeException(), isNull);
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 4400));
+    await tester.pumpAndSettle();
+    expect(find.text('Login route'), findsOneWidget);
+  });
+
+  testWidgets('Splash respects reduced-motion and skips after 1 second', (
+    tester,
+  ) async {
+    final auth = _StartupAuth();
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppAuthProvider>(
+        create: (_) => auth,
+        child: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const SplashScreen(),
+            routes: {
+              AppRoutes.login: (_) => const Scaffold(body: Text('Login route')),
+            },
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Daily'), findsOneWidget);
+    expect(find.text('Session'), findsOneWidget);
+    expect(find.text('Manager'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(find.text('Login route'), findsOneWidget);
   });
