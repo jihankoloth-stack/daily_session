@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
 import 'package:mini_project/providers/auth_provider.dart';
+import 'package:mini_project/widgets/app_logo.dart';
 import 'package:provider/provider.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -15,8 +16,6 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with TickerProviderStateMixin {
-  // Replace with 'assets/images/logo.png' if you add a separate logo.png asset.
-  static const String _logoAsset = 'assets/images/WhatsApp.png';
   static const String _defaultNextRoute = AppRoutes.login;
 
   // Brand palette
@@ -240,8 +239,12 @@ class _SplashScreenState extends State<SplashScreen>
         final generated = AppRoutes.onGenerateRoute(
           RouteSettings(name: routeName),
         );
-        if (generated is MaterialPageRoute) {
-          return generated.builder(ctx);
+        if (generated is PageRoute) {
+          return generated.buildPage(
+            ctx,
+            kAlwaysCompleteAnimation,
+            kAlwaysDismissedAnimation,
+          );
         }
         return const SizedBox.shrink();
       },
@@ -537,11 +540,11 @@ class _SplashScreenState extends State<SplashScreen>
                                         child: Stack(
                                           fit: StackFit.expand,
                                           children: [
-                                            Image.asset(
-                                              _logoAsset,
-                                              width: 120,
-                                              height: 120,
-                                              fit: BoxFit.cover,
+                                            const ColoredBox(
+                                              color: Colors.white,
+                                              child: Center(
+                                                child: AppLogo(size: 86),
+                                              ),
                                             ),
                                             if (_shineProgress.value > 0 &&
                                                 _shineProgress.value < 1)

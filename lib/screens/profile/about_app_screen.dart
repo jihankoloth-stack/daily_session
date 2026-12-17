@@ -1,3 +1,4 @@
+import 'package:mini_project/widgets/app_logo.dart';
 import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
@@ -17,7 +18,7 @@ class AboutAppScreen extends StatelessWidget {
           child: Column(
             children: [
               const SizedBox(height: 12),
-              Image.asset('assets/images/WhatsApp.png', width: 96),
+              const AppLogo(size: 96),
               const SizedBox(height: 12),
               const Text(
                 AppConstants.appName,
@@ -29,7 +30,7 @@ class AboutAppScreen extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Version ${AppConstants.appVersion} • ${AppConstants.appTagline}',
+                'Version ${AppConstants.appVersion}',
                 style: TextStyle(color: Colors.black54),
               ),
               const SizedBox(height: 20),

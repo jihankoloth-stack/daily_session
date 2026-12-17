@@ -117,7 +117,13 @@ void main() {
     AboutAppScreen(),
   ];
 
-  for (final size in const [Size(320, 680), Size(768, 1024), Size(1440, 900)]) {
+  for (final size in const [
+    Size(320, 680),
+    Size(360, 640),
+    Size(390, 844),
+    Size(768, 1024),
+    Size(1440, 900),
+  ]) {
     testWidgets('Screens fit a ${size.width.toInt()}px viewport', (
       tester,
     ) async {

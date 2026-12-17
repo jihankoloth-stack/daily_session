@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
+import 'package:mini_project/core/constants/auth_constants.dart';
 import 'package:mini_project/models/session_model.dart';
 import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/widgets/route_access.dart';
@@ -94,19 +95,17 @@ class AppRoutes {
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     final name = settings.name ?? splash;
 
-    return MaterialPageRoute<dynamic>(
-      settings: settings,
-      builder: (context) => RouteAccess(
-        publicRoute: _publicRoutes.contains(name),
-        bindWorkspace:
-            !_publicRoutes.contains(name) &&
-            !_sharedRoutes.contains(name) &&
-            name != adminDashboard &&
-            name != advisorDashboard &&
-            name != userDashboard,
-        allowedRoles: _allowedRolesFor(name),
-        splash: name == splash,
-        builder: (context) {
+    Widget buildRouteWidget(BuildContext context) => RouteAccess(
+      publicRoute: _publicRoutes.contains(name),
+      bindWorkspace:
+          !_publicRoutes.contains(name) &&
+          !_sharedRoutes.contains(name) &&
+          name != adminDashboard &&
+          name != advisorDashboard &&
+          name != userDashboard,
+      allowedRoles: _allowedRolesFor(name),
+      splash: name == splash,
+      builder: (context) {
           switch (name) {
             case splash:
               return const SplashScreen();
@@ -217,7 +216,53 @@ class AppRoutes {
               return const SplashScreen();
           }
         },
-      ),
+      );
+
+    if (name == login || name == signup) {
+      return PageRouteBuilder<dynamic>(
+        settings: settings,
+        transitionDuration: AuthConstants.pageTransitionDuration,
+        reverseTransitionDuration: AuthConstants.pageTransitionDuration,
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            buildRouteWidget(context),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          if (MediaQuery.of(context).disableAnimations) {
+            return child;
+          }
+          final enterCurve = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          );
+          final exitCurve = CurvedAnimation(
+            parent: secondaryAnimation,
+            curve: Curves.easeInCubic,
+          );
+          return SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0.08, 0),
+              end: Offset.zero,
+            ).animate(enterCurve),
+            child: FadeTransition(
+              opacity: enterCurve,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: Offset.zero,
+                  end: const Offset(-0.05, 0),
+                ).animate(exitCurve),
+                child: FadeTransition(
+                  opacity: Tween<double>(begin: 1, end: 0).animate(exitCurve),
+                  child: child,
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    return MaterialPageRoute<dynamic>(
+      settings: settings,
+      builder: buildRouteWidget,
     );
   }
 }

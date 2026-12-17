@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
-import 'package:mini_project/core/theme/app_theme.dart';
+import 'package:mini_project/core/constants/auth_constants.dart';
+import 'package:mini_project/widgets/app_logo.dart';
 
 class AppPageBody extends StatelessWidget {
   const AppPageBody({super.key, required this.child, this.maxWidth = 1120});
@@ -41,8 +42,8 @@ class AuthPageBody extends StatelessWidget {
                   padding: const EdgeInsets.all(24),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: AppTheme.navyBlue,
-                      borderRadius: BorderRadius.circular(24),
+                      color: AuthConstants.brandNavy,
+                      borderRadius: BorderRadius.circular(26),
                     ),
                     child: Center(
                       child: Padding(
@@ -50,22 +51,28 @@ class AuthPageBody extends StatelessWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Image.asset(
-                              'assets/images/WhatsApp.png',
-                              width: 80,
+                            Container(
+                              width: 84,
+                              height: 84,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(22),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.18),
+                                    blurRadius: 18,
+                                    offset: const Offset(0, 8),
+                                  ),
+                                ],
+                              ),
+                              child: const Center(child: AppLogo(size: 58)),
                             ),
-                            const SizedBox(height: 24),
+                            const SizedBox(height: 22),
                             Text(
                               AppConstants.appName,
                               textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.headlineLarge
                                   ?.copyWith(color: Colors.white),
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              AppConstants.appTagline,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: Colors.white70),
                             ),
                           ],
                         ),

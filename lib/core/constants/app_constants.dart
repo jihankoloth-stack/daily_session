@@ -4,7 +4,6 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'Daily Session Manager';
-  static const String appTagline = 'Learn . Share . Grow';
   static const String appVersion = '1.0.0';
 
   // Data record types

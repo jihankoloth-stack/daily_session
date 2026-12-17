@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/constants/app_constants.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
+import 'package:mini_project/widgets/app_logo.dart';
 import 'package:mini_project/screens/home/home_screen.dart';
 import 'package:mini_project/screens/profile/profile_screen.dart';
 import 'package:mini_project/screens/schedule/schedule_screen.dart';
@@ -66,10 +67,7 @@ class _BottomNavbarScreenState extends State<BottomNavbarScreen> {
                         padding: const EdgeInsets.fromLTRB(6, 8, 6, 26),
                         child: Row(
                           children: [
-                            Image.asset(
-                              'assets/images/WhatsApp.png',
-                              width: 32,
-                            ),
+                            const AppLogo(size: 32),
                             const SizedBox(width: 10),
                             const Expanded(
                               child: Text(

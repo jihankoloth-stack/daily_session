@@ -1,13 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:mini_project/core/constants/auth_constants.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
 import 'package:mini_project/core/utils/error_handler.dart';
 import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/providers/auth_provider.dart';
-import 'package:mini_project/widgets/app_page_body.dart';
-import 'package:mini_project/widgets/custom_button.dart';
+import 'package:mini_project/widgets/advisor_picker.dart';
+import 'package:mini_project/widgets/animated_auth_button.dart';
+import 'package:mini_project/widgets/animated_text_field.dart';
+import 'package:mini_project/widgets/app_snackbar.dart';
+import 'package:mini_project/widgets/auth_layout.dart';
 import 'package:provider/provider.dart';
 
 class SignupScreen extends StatefulWidget {
@@ -17,14 +21,17 @@ class SignupScreen extends StatefulWidget {
   State<SignupScreen> createState() => _SignupScreenState();
 }
 
-class _SignupScreenState extends State<SignupScreen> {
+class _SignupScreenState extends State<SignupScreen>
+    with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
+  final _submitKey = GlobalKey<AnimatedAuthButtonState>();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
 
+  late final AnimationController _entryController;
   AppAuthProvider? _auth;
   List<AdvisorOption> _advisors = const [];
   AdvisorOption? _selectedAdvisor;
@@ -33,10 +40,15 @@ class _SignupScreenState extends State<SignupScreen> {
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
   bool _submitting = false;
+  bool _buttonBusy = false;
 
   @override
   void initState() {
     super.initState();
+    _entryController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1050),
+    )..forward();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _auth = context.read<AppAuthProvider>();
@@ -49,6 +61,7 @@ class _SignupScreenState extends State<SignupScreen> {
     if (_auth?.needsProfileCompletion == true) {
       unawaited(_auth!.cancelIncompleteSignup());
     }
+    _entryController.dispose();
     _nameController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
@@ -88,27 +101,12 @@ class _SignupScreenState extends State<SignupScreen> {
     }
   }
 
-  Future<void> _pickAdvisor(FormFieldState<AdvisorOption> field) async {
-    if (_loadingAdvisors || _advisors.isEmpty) return;
-    final picked = await showDialog<AdvisorOption>(
-      context: context,
-      builder: (dialogContext) => _AdvisorSearchDialog(
-        advisors: _advisors,
-        selectedId: _selectedAdvisor?.id,
-      ),
-    );
-    if (picked != null && mounted) {
-      setState(() => _selectedAdvisor = picked);
-      field.didChange(picked);
-    }
-  }
-
-  Future<void> _register() async {
+  Future<bool> _register() async {
     final auth = context.read<AppAuthProvider>();
-    if (_submitting || auth.isLoading) return;
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_submitting || auth.isLoading) return false;
+    if (!(_formKey.currentState?.validate() ?? false)) return false;
     final advisor = _selectedAdvisor;
-    if (advisor == null) return;
+    if (advisor == null) return false;
 
     setState(() => _submitting = true);
     try {
@@ -119,34 +117,68 @@ class _SignupScreenState extends State<SignupScreen> {
         phone: _phoneController.text.trim(),
         advisorId: advisor.id,
       );
-      if (!mounted) return;
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              auth.signupMessage ??
-                  'Account created successfully. Please log in.',
-            ),
-            backgroundColor: AppTheme.completedGreenText,
-          ),
-        );
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          AppRoutes.login,
-          (route) => false,
-        );
-      }
+      if (!mounted) return false;
+      return success;
     } finally {
       if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  void _onSignupSuccess() {
+    if (!mounted) return;
+    AppSnackBar.showSuccess(context, 'Account created successfully');
+    Navigator.pushNamedAndRemoveUntil(
+      context,
+      AppRoutes.login,
+      (route) => false,
+    );
+  }
+
+  void _onSignupError() {
+    if (!mounted) return;
+    final msg = (context.read<AppAuthProvider>().errorMessage ?? '')
+        .toLowerCase();
+    if (msg.contains('unable to reach') ||
+        msg.contains('connection') ||
+        msg.contains('timed out')) {
+      AppSnackBar.showError(
+        context,
+        'No internet connection. Please try again.',
+      );
+    } else {
+      AppSnackBar.showError(
+        context,
+        'Could not create account. Please try again.',
+      );
+    }
+  }
+
+  Future<void> _goBackToLogin() async {
+    final auth = context.read<AppAuthProvider>();
+    if (auth.needsProfileCompletion) {
+      await auth.cancelIncompleteSignup();
+    }
+    if (!mounted) return;
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      Navigator.pushReplacementNamed(context, AppRoutes.login);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AppAuthProvider>();
-    final busy = _submitting || auth.isLoading;
+    final busy = _buttonBusy || _submitting || auth.isLoading;
     final needsRetry = auth.needsProfileCompletion;
     final canSubmit = !busy && !_loadingAdvisors && _advisors.isNotEmpty;
+    final canSubmitAction =
+        !_submitting && !auth.isLoading && !_loadingAdvisors && _advisors.isNotEmpty;
+
+    final width = MediaQuery.sizeOf(context).width;
+    final titleSize = AuthLayout.scaledFont(width, min: 26, max: 31);
+    final subtitleSize = AuthLayout.scaledFont(width, min: 13.5, max: 15);
+    const totalItems = 9;
 
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
@@ -154,457 +186,311 @@ class _SignupScreenState extends State<SignupScreen> {
           unawaited(auth.cancelIncompleteSignup());
         }
       },
-      child: Scaffold(
-        backgroundColor: AppTheme.backgroundColor,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          foregroundColor: AppTheme.navyBlue,
-          iconTheme: const IconThemeData(color: AppTheme.navyBlue),
-          elevation: 0,
-        ),
-        body: AuthPageBody(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(22),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          const Text(
-                            'Create Account',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 32,
-                              color: AppTheme.primaryColor,
-                              height: 1.1,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          const Text(
-                            'Register as a Student / Normal User',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 15,
-                              color: AppTheme.navyBlue,
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-                          if (auth.errorMessage != null &&
-                              auth.errorMessage!.isNotEmpty) ...[
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: AppTheme.errorBg,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: AppTheme.errorRed.withValues(
-                                    alpha: 0.35,
-                                  ),
-                                ),
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Icon(
-                                    Icons.error_outline,
-                                    color: AppTheme.errorRed,
-                                    size: 20,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      auth.errorMessage!,
-                                      style: const TextStyle(
-                                        color: AppTheme.errorRed,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+      child: AuthLayout(
+        isSignup: true,
+        onBackPressed: busy ? null : _goBackToLogin,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IgnorePointer(
+                ignoring: busy,
+                child: AnimatedOpacity(
+                  opacity: busy ? 0.6 : 1.0,
+                  duration: const Duration(milliseconds: 200),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AuthStaggerItem(
+                        controller: _entryController,
+                        index: 0,
+                        totalItems: totalItems,
+                        child: Column(
+                          children: [
+                            Text(
+                              'Create Account',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: titleSize,
+                                color: AuthConstants.primaryBlue,
+                                height: 1.12,
+                                letterSpacing: -0.6,
                               ),
                             ),
-                            const SizedBox(height: 16),
-                          ],
-                          TextFormField(
-                            controller: _nameController,
-                            enabled: !busy,
-                            textCapitalization: TextCapitalization.words,
-                            textInputAction: TextInputAction.next,
-                            validator: (value) {
-                              if ((value?.trim() ?? '').length < 2) {
-                                return 'Please enter your full name';
-                              }
-                              return null;
-                            },
-                            decoration: const InputDecoration(
-                              hintText: 'Enter your full name',
-                              labelText: 'Full Name',
-                              prefixIcon: Icon(Icons.person_outline),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          TextFormField(
-                            controller: _emailController,
-                            enabled: !busy && !needsRetry,
-                            keyboardType: TextInputType.emailAddress,
-                            textInputAction: TextInputAction.next,
-                            validator: (value) {
-                              final text = value?.trim() ?? '';
-                              if (text.isEmpty) {
-                                return 'Please enter your email';
-                              }
-                              if (!text.contains('@') || !text.contains('.')) {
-                                return 'Please enter a valid email address';
-                              }
-                              return null;
-                            },
-                            decoration: const InputDecoration(
-                              hintText: 'you@example.com',
-                              labelText: 'Email Address',
-                              prefixIcon: Icon(Icons.email_outlined),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          TextFormField(
-                            controller: _phoneController,
-                            enabled: !busy,
-                            keyboardType: TextInputType.phone,
-                            textInputAction: TextInputAction.next,
-                            validator: (value) {
-                              final text = value?.trim() ?? '';
-                              if (text.isEmpty) return null;
-                              final digits = text.replaceAll(
-                                RegExp(r'\D'),
-                                '',
-                              );
-                              if (digits.length < 7) {
-                                return 'Please enter a valid phone number';
-                              }
-                              return null;
-                            },
-                            decoration: const InputDecoration(
-                              hintText: 'Phone Number (Optional)',
-                              labelText: 'Phone Number',
-                              prefixIcon: Icon(Icons.phone_outlined),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          FormField<AdvisorOption>(
-                            initialValue: _selectedAdvisor,
-                            validator: (value) {
-                              if (value == null) {
-                                return 'Please select your advisor';
-                              }
-                              return null;
-                            },
-                            builder: (field) => Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(12),
-                                  onTap: busy || _loadingAdvisors
-                                      ? null
-                                      : () => _pickAdvisor(field),
-                                  child: InputDecorator(
-                                    decoration: InputDecoration(
-                                      labelText: 'Select Your Advisor',
-                                      hintText: 'Choose an active advisor',
-                                      prefixIcon: const Icon(
-                                        Icons.supervisor_account_outlined,
-                                      ),
-                                      suffixIcon: _loadingAdvisors
-                                          ? const Padding(
-                                              padding: EdgeInsets.all(12),
-                                              child: SizedBox(
-                                                width: 18,
-                                                height: 18,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                    ),
-                                              ),
-                                            )
-                                          : const Icon(Icons.arrow_drop_down),
-                                      errorText: field.errorText,
-                                    ),
-                                    child: Text(
-                                      _loadingAdvisors
-                                          ? 'Loading active advisors...'
-                                          : (_selectedAdvisor?.name ??
-                                                (_advisors.isEmpty
-                                                    ? 'No active advisors available'
-                                                    : 'Tap to search & select advisor')),
-                                      style: TextStyle(
-                                        color: _selectedAdvisor != null
-                                            ? AppTheme.deepNavy
-                                            : AppTheme.mutedText,
-                                        fontWeight: _selectedAdvisor != null
-                                            ? FontWeight.w600
-                                            : FontWeight.w400,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                if (_advisorLoadError != null) ...[
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          _advisorLoadError!,
-                                          style: const TextStyle(
-                                            color: AppTheme.errorRed,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ),
-                                      TextButton(
-                                        onPressed: busy ? null : _loadAdvisors,
-                                        child: const Text('Retry'),
-                                      ),
-                                    ],
-                                  ),
-                                ] else if (!_loadingAdvisors &&
-                                    _advisors.isEmpty) ...[
-                                  const SizedBox(height: 6),
-                                  const Text(
-                                    'No active advisors are currently available. Please contact the Administrator.',
-                                    style: TextStyle(
-                                      color: AppTheme.errorRed,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          if (!needsRetry) ...[
-                            TextFormField(
-                              controller: _passwordController,
-                              enabled: !busy,
-                              obscureText: _obscurePassword,
-                              textInputAction: TextInputAction.next,
-                              validator: (value) {
-                                if ((value ?? '').length < 6) {
-                                  return 'Password must be at least 6 characters';
-                                }
-                                return null;
-                              },
-                              decoration: InputDecoration(
-                                hintText: 'At least 6 characters',
-                                labelText: 'Password',
-                                prefixIcon: const Icon(Icons.lock_outline),
-                                suffixIcon: IconButton(
-                                  onPressed: busy
-                                      ? null
-                                      : () => setState(
-                                          () => _obscurePassword =
-                                              !_obscurePassword,
-                                        ),
-                                  icon: Icon(
-                                    _obscurePassword
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              controller: _confirmController,
-                              enabled: !busy,
-                              obscureText: _obscureConfirm,
-                              textInputAction: TextInputAction.done,
-                              onFieldSubmitted: (_) =>
-                                  canSubmit ? _register() : null,
-                              validator: (value) {
-                                if (value != _passwordController.text) {
-                                  return 'Passwords do not match';
-                                }
-                                return null;
-                              },
-                              decoration: InputDecoration(
-                                hintText: 'Re-enter your password',
-                                labelText: 'Confirm Password',
-                                prefixIcon: const Icon(
-                                  Icons.lock_reset_outlined,
-                                ),
-                                suffixIcon: IconButton(
-                                  onPressed: busy
-                                      ? null
-                                      : () => setState(
-                                          () => _obscureConfirm =
-                                              !_obscureConfirm,
-                                        ),
-                                  icon: Icon(
-                                    _obscureConfirm
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                  ),
-                                ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Register as a Student / Normal User',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: subtitleSize,
+                                color: AuthConstants.brandNavy,
                               ),
                             ),
                           ],
-                          const SizedBox(height: 24),
-                          CustomButton(
-                            buttontext: needsRetry
-                                ? 'Retry Profile Setup'
-                                : 'Create Account',
-                            backgroundColor: AppTheme.primaryColor,
-                            isLoading: busy,
-                            onPressed: canSubmit ? _register : null,
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      if (auth.errorMessage != null &&
+                          auth.errorMessage!.isNotEmpty) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppTheme.errorBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppTheme.errorRed.withValues(alpha: 0.35),
+                            ),
                           ),
-                          const SizedBox(height: 16),
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                'Already have an account?',
-                                style: TextStyle(color: AppTheme.navyBlue),
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: AppTheme.errorRed,
+                                size: 20,
                               ),
-                              TextButton(
-                                onPressed: busy
-                                    ? null
-                                    : () async {
-                                        if (auth.needsProfileCompletion) {
-                                          await auth.cancelIncompleteSignup();
-                                        }
-                                        if (context.mounted) {
-                                          Navigator.pop(context);
-                                        }
-                                      },
-                                child: const Text(
-                                  'Login',
-                                  style: TextStyle(fontWeight: FontWeight.bold),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  auth.errorMessage!,
+                                  style: const TextStyle(
+                                    color: AppTheme.errorRed,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                        ],
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      AuthStaggerItem(
+                        controller: _entryController,
+                        index: 1,
+                        totalItems: totalItems,
+                        child: AnimatedTextField(
+                          controller: _nameController,
+                          enabled: !busy,
+                          labelText: 'Full Name',
+                          hintText: 'Enter your full name',
+                          prefixIcon: Icons.person_outline_rounded,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          liveValidator: (value) => value.trim().length >= 2,
+                          validator: (value) {
+                            if ((value?.trim() ?? '').length < 2) {
+                              return 'Please enter your full name';
+                            }
+                            return null;
+                          },
+                        ),
                       ),
+                      const SizedBox(height: 14),
+                      AuthStaggerItem(
+                        controller: _entryController,
+                        index: 2,
+                        totalItems: totalItems,
+                        child: AnimatedTextField(
+                          controller: _emailController,
+                          enabled: !busy && !needsRetry,
+                          labelText: 'Email Address',
+                          hintText: 'you@example.com',
+                          prefixIcon: Icons.email_outlined,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          liveValidator: (value) {
+                            final t = value.trim();
+                            return t.contains('@') && t.contains('.');
+                          },
+                          validator: (value) {
+                            final text = value?.trim() ?? '';
+                            if (text.isEmpty) return 'Please enter your email';
+                            if (!text.contains('@') || !text.contains('.')) {
+                              return 'Please enter a valid email address';
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      AuthStaggerItem(
+                        controller: _entryController,
+                        index: 3,
+                        totalItems: totalItems,
+                        child: AnimatedTextField(
+                          controller: _phoneController,
+                          enabled: !busy,
+                          labelText: 'Phone Number',
+                          hintText: 'Phone Number (Optional)',
+                          prefixIcon: Icons.phone_outlined,
+                          keyboardType: TextInputType.phone,
+                          textInputAction: TextInputAction.next,
+                          liveValidator: (value) {
+                            final digits = value.replaceAll(RegExp(r'\D'), '');
+                            return digits.length >= 10;
+                          },
+                          validator: (value) {
+                            final text = value?.trim() ?? '';
+                            if (text.isEmpty) return null;
+                            final digits = text.replaceAll(RegExp(r'\D'), '');
+                            if (digits.length < 7) {
+                              return 'Please enter a valid phone number';
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      AuthStaggerItem(
+                        controller: _entryController,
+                        index: 4,
+                        totalItems: totalItems,
+                        child: AdvisorPickerField(
+                          advisors: _advisors,
+                          selectedAdvisor: _selectedAdvisor,
+                          loadingAdvisors: _loadingAdvisors,
+                          enabled: !busy,
+                          advisorLoadError: _advisorLoadError,
+                          onRetry: _loadAdvisors,
+                          onChanged: (picked) {
+                            setState(() => _selectedAdvisor = picked);
+                          },
+                        ),
+                      ),
+                      if (!needsRetry) ...[
+                        const SizedBox(height: 14),
+                        AuthStaggerItem(
+                          controller: _entryController,
+                          index: 5,
+                          totalItems: totalItems,
+                          child: AnimatedTextField(
+                            controller: _passwordController,
+                            enabled: !busy,
+                            labelText: 'Password',
+                            hintText: 'At least 6 characters',
+                            prefixIcon: Icons.lock_outline_rounded,
+                            obscureText: _obscurePassword,
+                            enablePasswordToggle: true,
+                            onToggleObscure: () {
+                              setState(
+                                () => _obscurePassword = !_obscurePassword,
+                              );
+                            },
+                            textInputAction: TextInputAction.next,
+                            liveValidator: (value) => value.length >= 6,
+                            validator: (value) {
+                              if ((value ?? '').length < 6) {
+                                return 'Password must be at least 6 characters';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        AuthStaggerItem(
+                          controller: _entryController,
+                          index: 6,
+                          totalItems: totalItems,
+                          child: AnimatedTextField(
+                            controller: _confirmController,
+                            enabled: !busy,
+                            labelText: 'Confirm Password',
+                            hintText: 'Re-enter your password',
+                            prefixIcon: Icons.lock_reset_outlined,
+                            obscureText: _obscureConfirm,
+                            enablePasswordToggle: true,
+                            onToggleObscure: () {
+                              setState(
+                                () => _obscureConfirm = !_obscureConfirm,
+                              );
+                            },
+                            textInputAction: TextInputAction.done,
+                            onFieldSubmitted: (_) => canSubmit
+                                ? _submitKey.currentState?.triggerSubmit()
+                                : null,
+                            liveValidator: (value) =>
+                                value.isNotEmpty &&
+                                value == _passwordController.text,
+                            validator: (value) {
+                              if (value != _passwordController.text) {
+                                return 'Passwords do not match';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              AuthStaggerItem(
+                controller: _entryController,
+                index: 7,
+                totalItems: totalItems,
+                child: AnimatedAuthButton(
+                  key: _submitKey,
+                  label: needsRetry ? 'Retry Profile Setup' : 'Create Account',
+                  color: AuthConstants.primaryBlue,
+                  externalLoading: busy,
+                  onLoadingChanged: (loading) {
+                    if (mounted && _buttonBusy != loading) {
+                      setState(() => _buttonBusy = loading);
+                    }
+                  },
+                  validateBeforeSubmit: () =>
+                      _formKey.currentState?.validate() ?? false,
+                  onPressed: canSubmitAction ? _register : null,
+                  onSuccess: _onSignupSuccess,
+                  onError: _onSignupError,
+                ),
+              ),
+              const SizedBox(height: 14),
+              IgnorePointer(
+                ignoring: busy,
+                child: AnimatedOpacity(
+                  opacity: busy ? 0.6 : 1.0,
+                  duration: const Duration(milliseconds: 200),
+                  child: AuthStaggerItem(
+                    controller: _entryController,
+                    index: 8,
+                    totalItems: totalItems,
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text(
+                          'Already have an account?',
+                          style: TextStyle(
+                            color: AuthConstants.brandNavy,
+                            fontSize: 14,
+                          ),
+                        ),
+                        AnimatedAuthLink(
+                          label: 'Login',
+                          color: AuthConstants.primaryBlue,
+                          hoverColor: AuthConstants.brandNavy,
+                          fontWeight: FontWeight.w800,
+                          enabled: !busy,
+                          onTap: _goBackToLogin,
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
-    );
-  }
-}
-
-class _AdvisorSearchDialog extends StatefulWidget {
-  const _AdvisorSearchDialog({required this.advisors, this.selectedId});
-
-  final List<AdvisorOption> advisors;
-  final String? selectedId;
-
-  @override
-  State<_AdvisorSearchDialog> createState() => _AdvisorSearchDialogState();
-}
-
-class _AdvisorSearchDialogState extends State<_AdvisorSearchDialog> {
-  final _searchController = TextEditingController();
-  String _query = '';
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final normalized = _query.trim().toLowerCase();
-    final filtered = normalized.isEmpty
-        ? widget.advisors
-        : widget.advisors
-              .where((a) => a.name.toLowerCase().contains(normalized))
-              .toList();
-
-    return AlertDialog(
-      title: const Text('Select Your Advisor'),
-      content: SizedBox(
-        width: 400,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _searchController,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: 'Search advisor by name...',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
-              ),
-              onChanged: (value) => setState(() => _query = value),
-            ),
-            const SizedBox(height: 12),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 280),
-              child: filtered.isEmpty
-                  ? const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text(
-                        'No matching active advisors found.',
-                        style: TextStyle(color: AppTheme.mutedText),
-                      ),
-                    )
-                  : ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: filtered.length,
-                      itemBuilder: (context, index) {
-                        final advisor = filtered[index];
-                        final selected = advisor.id == widget.selectedId;
-                        return ListTile(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          selected: selected,
-                          selectedTileColor: AppTheme.cardSoftBlue,
-                          leading: const Icon(Icons.person_outline),
-                          title: Text(advisor.name),
-                          trailing: selected
-                              ? const Icon(
-                                  Icons.check_circle,
-                                  color: AppTheme.primaryColor,
-                                )
-                              : null,
-                          onTap: () => Navigator.pop(context, advisor),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-      ],
     );
   }
 }
