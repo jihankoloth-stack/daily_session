@@ -68,12 +68,16 @@ class MorningRepository {
             query = query.inFilter('role', ['advisor', 'user']);
           }
           final ordering = order[entry.key]!.split(',');
-          var sorted = query.order(
-            ordering.first,
-            ascending: entry.key != 'topics' && entry.key != 'notifications',
-          );
+          final ascending =
+              entry.key != 'topics' &&
+              entry.key != 'notifications' &&
+              entry.key != 'evening_topics';
+          var sorted = query.order(ordering.first, ascending: ascending);
           for (final column in ordering.skip(1)) {
-            sorted = sorted.order(column);
+            sorted = sorted.order(
+              column,
+              ascending: entry.key == 'evening_topics' ? false : true,
+            );
           }
           final page = await sorted.range(
             records.length,

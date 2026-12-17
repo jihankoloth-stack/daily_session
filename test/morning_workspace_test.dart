@@ -747,13 +747,15 @@ void main() {
       expect(find.text('January 5, 2027'), findsOneWidget);
       expect(find.text('March 15, 2027'), findsOneWidget);
 
-      // Verify March 15, 2027 appears after January 5, 2027
-      final janY = tester.getTopLeft(find.text('January 5, 2027')).dy;
+      // Verify reverse chronological order: March 15, 2027 (top) -> January 5, 2027 -> Today
       final marY = tester.getTopLeft(find.text('March 15, 2027')).dy;
-      expect(janY, lessThan(marY));
+      final janY = tester.getTopLeft(find.text('January 5, 2027')).dy;
+      final teamY = tester.getTopLeft(find.text('Importance of Teamwork')).dy;
+      expect(marY, lessThan(janY));
+      expect(janY, lessThan(teamY));
 
       // 4. Edit existing topic
-      await tester.tap(find.byTooltip('Topic options').first);
+      await tester.tap(find.byTooltip('Topic options').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
@@ -769,8 +771,8 @@ void main() {
         findsOneWidget,
       );
 
-      // 5. Delete topic
-      await tester.tap(find.byTooltip('Topic options').last);
+      // 5. Delete newest-date topic (first card at top)
+      await tester.tap(find.byTooltip('Topic options').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();

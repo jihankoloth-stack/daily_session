@@ -2395,11 +2395,11 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       ..sort((a, b) {
         final da = a['scheduled_date']?.toString() ?? '';
         final db = b['scheduled_date']?.toString() ?? '';
-        final byDate = da.compareTo(db);
+        final byDate = db.compareTo(da);
         if (byDate != 0) return byDate;
         final ca = a['created_at']?.toString() ?? '';
         final cb = b['created_at']?.toString() ?? '';
-        return ca.compareTo(cb);
+        return cb.compareTo(ca);
       });
 
     return [
