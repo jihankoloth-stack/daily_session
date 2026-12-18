@@ -8,6 +8,7 @@ import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/providers/auth_provider.dart';
 import 'package:mini_project/screens/morning/advisor_morning_views.dart';
 import 'package:mini_project/screens/morning/evening_session_form_screen.dart';
+import 'package:mini_project/screens/morning/student_rating_screen.dart';
 import 'package:mini_project/services/morning_push_service.dart';
 import 'package:mini_project/services/morning_repository.dart';
 import 'package:mini_project/widgets/stored_avatar.dart';
@@ -49,6 +50,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
   String? _highlightedAssignmentId;
   late DateTime _calendarMonth;
   late DateTime _selectedScheduleDate;
+  late DateTime _selectedRatingDate;
   bool get _admin => widget.role == UserRole.admin;
   bool get _advisor => widget.role == UserRole.advisor;
   List<MorningRow> _rows(String key) => _data[key] ?? const [];
@@ -104,6 +106,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     super.initState();
     final today = _istTodayDateOnly();
     _selectedScheduleDate = today;
+    _selectedRatingDate = today;
     _calendarMonth = DateTime(today.year, today.month);
     WidgetsBinding.instance.addObserver(this);
     _reload();
@@ -189,6 +192,50 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
           _error = _errorText(error);
           _loading = false;
         });
+      }
+    }
+  }
+
+  Future<bool> _savePerformanceRating({
+    String? ratingId,
+    required String studentId,
+    required String groupId,
+    String? assignmentId,
+    required String activity,
+    required String assignmentDate,
+    required int bodyLanguageScore,
+    required int performanceScore,
+    required int confidenceScore,
+    required int voiceModulationScore,
+    required String feedback,
+  }) async {
+    if (_saving) return false;
+    setState(() => _saving = true);
+    _revision.value++;
+    try {
+      await _repository.savePerformanceRating(
+        ratingId: ratingId,
+        studentId: studentId,
+        groupId: groupId,
+        assignmentId: assignmentId,
+        activity: activity,
+        assignmentDate: assignmentDate,
+        bodyLanguageScore: bodyLanguageScore,
+        performanceScore: performanceScore,
+        confidenceScore: confidenceScore,
+        voiceModulationScore: voiceModulationScore,
+        feedback: feedback,
+        evaluatorRole: widget.role.name,
+      );
+      await _reload();
+      return true;
+    } catch (error) {
+      if (mounted) _message(_errorText(error));
+      return false;
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+        _revision.value++;
       }
     }
   }
@@ -2715,6 +2762,44 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : (_admin || _advisor) && _tab == 4
+          ? Column(
+              children: [
+                if (_saving) const LinearProgressIndicator(),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Card(
+                      child: ListTile(
+                        title: Text(_error!),
+                        trailing: IconButton(
+                          tooltip: 'Retry',
+                          icon: const Icon(Icons.refresh),
+                          onPressed: _reload,
+                        ),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: _reload,
+                    child: StudentRatingsTab(
+                      role: widget.role,
+                      userId: widget.userId,
+                      data: _data,
+                      selectedDate: _selectedRatingDate,
+                      onDateChanged: (date) {
+                        setState(() => _selectedRatingDate = date);
+                      },
+                      onSaveRating: _savePerformanceRating,
+                      fetchHistoryForStudent: _repository.fetchRatingsForStudent,
+                      resolveName: _name,
+                      formatDate: _date,
+                    ),
+                  ),
+                ),
+              ],
+            )
           : RefreshIndicator(
               onRefresh: _reload,
               child: ListView(
@@ -2764,7 +2849,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         backgroundColor: Colors.white,
         indicatorColor: AppTheme.cardLightBlue,
         surfaceTintColor: Colors.transparent,
-        selectedIndex: _admin && _tab > 3 ? 0 : _tab,
+        selectedIndex: (_admin || _advisor)
+            ? _tab.clamp(0, 4)
+            : _tab.clamp(0, 3),
         onDestinationSelected: (tab) => setState(() => _tab = tab),
         destinations: _admin
             ? const [
@@ -2797,21 +2884,56 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                   ),
                   label: 'Evening Session',
                 ),
+                NavigationDestination(
+                  icon: Icon(Icons.star_outline_rounded),
+                  selectedIcon: Icon(
+                    Icons.star_rounded,
+                    color: AppTheme.deepNavy,
+                  ),
+                  label: 'Rating',
+                ),
               ]
-            : [
-                const NavigationDestination(
+            : _advisor
+            ? const [
+                NavigationDestination(
                   icon: Icon(Icons.home_outlined),
                   label: 'Home',
                 ),
                 NavigationDestination(
-                  icon: const Icon(Icons.people_outline),
-                  label: _advisor ? 'Interns' : 'My Topics',
+                  icon: Icon(Icons.people_outline),
+                  label: 'Interns',
                 ),
-                const NavigationDestination(
+                NavigationDestination(
                   icon: Icon(Icons.groups_outlined),
                   label: 'Groups',
                 ),
-                const NavigationDestination(
+                NavigationDestination(
+                  icon: Icon(Icons.calendar_month_outlined),
+                  label: 'Sessions',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.star_outline_rounded),
+                  selectedIcon: Icon(
+                    Icons.star_rounded,
+                    color: AppTheme.deepNavy,
+                  ),
+                  label: 'Rating',
+                ),
+              ]
+            : const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  label: 'Home',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.people_outline),
+                  label: 'My Topics',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.groups_outlined),
+                  label: 'Groups',
+                ),
+                NavigationDestination(
                   icon: Icon(Icons.calendar_month_outlined),
                   label: 'Sessions',
                 ),

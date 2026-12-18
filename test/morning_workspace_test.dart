@@ -107,8 +107,8 @@ void main() {
       expect(find.text(dashboard), findsOneWidget);
 
       if (role == UserRole.admin) {
-        // Admin has 4 tabs: Home, Advisors, Sessions, Evening Session (no Interns tab).
-        expect(find.byType(NavigationDestination), findsNWidgets(4));
+        // Admin has 5 tabs: Home, Advisors, Sessions, Evening Session, Rating (no Interns tab).
+        expect(find.byType(NavigationDestination), findsNWidgets(5));
         expect(
           find.widgetWithText(NavigationDestination, 'Home'),
           findsOneWidget,
@@ -126,11 +126,27 @@ void main() {
           findsOneWidget,
         );
         expect(
+          find.widgetWithText(NavigationDestination, 'Rating'),
+          findsOneWidget,
+        );
+        expect(
           find.widgetWithText(NavigationDestination, 'Interns'),
           findsNothing,
         );
+      } else if (role == UserRole.advisor) {
+        // Advisor has 5 tabs: Home, Interns, Groups, Sessions, Rating.
+        expect(find.byType(NavigationDestination), findsNWidgets(5));
+        expect(
+          find.widgetWithText(NavigationDestination, 'Rating'),
+          findsOneWidget,
+        );
       } else {
+        // Normal User keeps 4 tabs and must NOT have Rating access.
         expect(find.byType(NavigationDestination), findsNWidgets(4));
+        expect(
+          find.widgetWithText(NavigationDestination, 'Rating'),
+          findsNothing,
+        );
       }
 
       final target = switch (role) {
@@ -785,6 +801,391 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Advisor rates intern with auto overall/star calculation, opens in edit mode, and views history',
+    (tester) async {
+      final repo = _RatingTestRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MorningWorkspace(
+            role: UserRole.advisor,
+            userId: 'advisor-one',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Rating'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Student Ratings'), findsOneWidget);
+      // Advisor sees own intern/group, never Advisor Two's intern/group.
+      expect(find.text('Ashmil'), findsOneWidget);
+      expect(find.text('Group 1'), findsOneWidget);
+      expect(find.text('Other Intern'), findsNothing);
+      expect(find.text('Pending'), findsOneWidget);
+
+      await tester.tap(find.text('Rate'));
+      await tester.pumpAndSettle();
+
+      // Incomplete submission is blocked until all 4 criteria are scored.
+      await tester.ensureVisible(find.text('Submit Rating'));
+      await tester.tap(find.text('Submit Rating'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Please select a score (0–10) for all four criteria.'),
+        findsOneWidget,
+      );
+      expect(repo.ratings, isEmpty);
+
+      // Score 8, 9, 7, 8 -> Overall 8/10, 4/5 Stars.
+      await tester.ensureVisible(find.byKey(const ValueKey('score_body_language_8')));
+      await tester.tap(find.byKey(const ValueKey('score_body_language_8')));
+      await tester.ensureVisible(find.byKey(const ValueKey('score_performance_9')));
+      await tester.tap(find.byKey(const ValueKey('score_performance_9')));
+      await tester.ensureVisible(find.byKey(const ValueKey('score_confidence_7')));
+      await tester.tap(find.byKey(const ValueKey('score_confidence_7')));
+      await tester.ensureVisible(find.byKey(const ValueKey('score_voice_modulation_8')));
+      await tester.tap(find.byKey(const ValueKey('score_voice_modulation_8')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('overall_score_value')))
+            .data,
+        '8/10',
+      );
+      expect(find.text('4/5 Stars'), findsOneWidget);
+
+      await tester.enterText(
+        find.byType(TextField).last,
+        'Good confidence. Keep improving!',
+      );
+      await tester.ensureVisible(find.text('Submit Rating'));
+      await tester.tap(find.text('Submit Rating'));
+      await tester.pumpAndSettle();
+
+      expect(repo.ratings, hasLength(1));
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text('Edit Rating'), findsOneWidget);
+      expect(find.text('8/10 (4/5)'), findsOneWidget);
+
+      // Let success SnackBar dismiss and scroll card away from bottom edge.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.drag(
+        find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+        const Offset(0, -180),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit Rating'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Evaluation'), findsOneWidget);
+      expect(find.text('Good confidence. Keep improving!'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const ValueKey('score_confidence_8')));
+      await tester.tap(find.byKey(const ValueKey('score_confidence_8')));
+      await tester.pumpAndSettle();
+      // (8 + 9 + 8 + 8) / 4 = 8.25/10 -> 4.125/5 Stars
+      expect(find.text('8.25/10'), findsOneWidget);
+      expect(find.text('4.125/5 Stars'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Update Rating'));
+      await tester.tap(find.text('Update Rating'));
+      await tester.pumpAndSettle();
+      expect(repo.ratings, hasLength(1));
+      expect(repo.ratings.first['confidence_score'], 8);
+
+      // View Rating History tab for Advisor -> shows evaluation details & feedback.
+      await tester.scrollUntilVisible(
+        find.text('History'),
+        -200,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      expect(find.text('Good confidence. Keep improving!'), findsOneWidget);
+      expect(find.text('Body Language: 8/10'), findsOneWidget);
+      expect(find.text('Voice Modulation: 8/10'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Admin sees all groups and Admin + Advisor evaluations stay separate',
+    (tester) async {
+      final repo = _RatingTestRepository();
+      repo.ratings.add({
+        'id': 'rat-advisor',
+        'student_id': 'intern-ashmil',
+        'group_id': 'group-1',
+        'assignment_id': 'assign-1',
+        'activity': 'host',
+        'assignment_date': '2026-12-20',
+        'body_language_score': 8,
+        'performance_score': 8,
+        'confidence_score': 8,
+        'voice_modulation_score': 8,
+        'overall_score': 8.0,
+        'star_rating': 4.0,
+        'feedback': 'Solid advisor score',
+        'evaluator_id': 'advisor-one',
+        'evaluator_role': 'advisor',
+        'evaluator_name': 'Advisor One',
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MorningWorkspace(
+            role: UserRole.admin,
+            userId: 'admin-one',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Rating'));
+      await tester.pumpAndSettle();
+
+      // Admin sees interns across both advisors and sees Advisor's rating badge,
+      // while Admin's own rating status is still Pending (Rate).
+      expect(find.text('Ashmil'), findsOneWidget);
+      expect(find.text('Advisor: 4/5'), findsOneWidget);
+      final verticalScroll = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Other Intern'),
+        200,
+        scrollable: verticalScroll,
+      );
+      expect(find.text('Other Intern'), findsOneWidget);
+      expect(find.text('Pending'), findsWidgets);
+
+      await tester.scrollUntilVisible(
+        find.text('Ashmil'),
+        -200,
+        scrollable: verticalScroll,
+      );
+      await tester.ensureVisible(find.text('Rate').first);
+      await tester.tap(find.text('Rate').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Other Evaluator Scores (Read-Only)'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const ValueKey('score_body_language_9')));
+      await tester.tap(find.byKey(const ValueKey('score_body_language_9')));
+      await tester.ensureVisible(find.byKey(const ValueKey('score_performance_9')));
+      await tester.tap(find.byKey(const ValueKey('score_performance_9')));
+      await tester.ensureVisible(find.byKey(const ValueKey('score_confidence_9')));
+      await tester.tap(find.byKey(const ValueKey('score_confidence_9')));
+      await tester.ensureVisible(find.byKey(const ValueKey('score_voice_modulation_9')));
+      await tester.tap(find.byKey(const ValueKey('score_voice_modulation_9')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Submit Rating'));
+      await tester.tap(find.text('Submit Rating'));
+      await tester.pumpAndSettle();
+
+      // Separate Admin evaluation saved alongside existing Advisor evaluation.
+      expect(repo.ratings, hasLength(2));
+      expect(
+        repo.ratings.where((r) => r['evaluator_role'] == 'advisor'),
+        hasLength(1),
+      );
+      expect(
+        repo.ratings.where((r) => r['evaluator_role'] == 'admin'),
+        hasLength(1),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _RatingTestRepository extends MorningRepository {
+  final List<MorningRow> ratings = [];
+  int _seq = 1;
+
+  @override
+  Stream<void> watch(String userId) => const Stream.empty();
+
+  @override
+  Future<Map<String, List<MorningRow>>> load(String role) async {
+    final isAdmin = role == 'admin';
+    return {
+      'people': [
+        {
+          'id': 'advisor-one',
+          'role': 'advisor',
+          'status': 'active',
+          'full_name': 'Advisor One',
+        },
+        {
+          'id': 'advisor-two',
+          'role': 'advisor',
+          'status': 'active',
+          'full_name': 'Advisor Two',
+        },
+        {
+          'id': 'intern-ashmil',
+          'role': 'user',
+          'status': 'active',
+          'advisor_id': 'advisor-one',
+          'full_name': 'Ashmil',
+        },
+        if (isAdmin)
+          {
+            'id': 'intern-other',
+            'role': 'user',
+            'status': 'active',
+            'advisor_id': 'advisor-two',
+            'full_name': 'Other Intern',
+          },
+      ],
+      'groups': [
+        {
+          'id': 'group-1',
+          'advisor_id': 'advisor-one',
+          'code': 'G1',
+          'name': 'Group 1',
+        },
+        if (isAdmin)
+          {
+            'id': 'group-2',
+            'advisor_id': 'advisor-two',
+            'code': 'G2',
+            'name': 'Group 2',
+          },
+      ],
+      'sessions': [
+        {
+          'id': 'session-1',
+          'advisor_id': 'advisor-one',
+          'session_date': '2026-12-20',
+          'status': 'scheduled',
+          'scope': 'advisor',
+        },
+        if (isAdmin)
+          {
+            'id': 'session-2',
+            'advisor_id': 'advisor-two',
+            'session_date': '2026-12-20',
+            'status': 'scheduled',
+            'scope': 'advisor',
+          },
+      ],
+      'assignments': [
+        {
+          'id': 'assign-1',
+          'session_id': 'session-1',
+          'advisor_id': 'advisor-one',
+          'group_id': 'group-1',
+          'group_name': 'Group 1',
+          'category': 'host',
+          'content': 'Morning session',
+          'status': 'scheduled',
+        },
+        if (isAdmin)
+          {
+            'id': 'assign-2',
+            'session_id': 'session-2',
+            'advisor_id': 'advisor-two',
+            'group_id': 'group-2',
+            'group_name': 'Group 2',
+            'category': 'topic',
+            'content': 'Morning session',
+            'status': 'scheduled',
+          },
+      ],
+      'participants': [
+        {
+          'assignment_id': 'assign-1',
+          'intern_id': 'intern-ashmil',
+          'activity': 'host',
+          'status': 'pending',
+        },
+        if (isAdmin)
+          {
+            'assignment_id': 'assign-2',
+            'intern_id': 'intern-other',
+            'activity': 'topic',
+            'status': 'pending',
+          },
+      ],
+      'ratings': ratings.map((r) => Map<String, dynamic>.from(r)).toList(),
+    };
+  }
+
+  @override
+  Future<MorningRow> savePerformanceRating({
+    String? ratingId,
+    required String studentId,
+    required String groupId,
+    String? assignmentId,
+    required String activity,
+    required String assignmentDate,
+    required int bodyLanguageScore,
+    required int performanceScore,
+    required int confidenceScore,
+    required int voiceModulationScore,
+    required String feedback,
+    required String evaluatorRole,
+  }) async {
+    final overall =
+        (bodyLanguageScore +
+            performanceScore +
+            confidenceScore +
+            voiceModulationScore) /
+        4.0;
+    final stars = overall / 2.0;
+    final evaluatorId = evaluatorRole == 'admin' ? 'admin-one' : 'advisor-one';
+    final evaluatorName = evaluatorRole == 'admin' ? 'Admin' : 'Advisor One';
+
+    final row = <String, dynamic>{
+      'id': ratingId ?? 'rat-${_seq++}',
+      'student_id': studentId,
+      'group_id': groupId,
+      'assignment_id': assignmentId,
+      'activity': activity,
+      'assignment_date': assignmentDate,
+      'body_language_score': bodyLanguageScore,
+      'performance_score': performanceScore,
+      'confidence_score': confidenceScore,
+      'voice_modulation_score': voiceModulationScore,
+      'overall_score': overall,
+      'star_rating': stars,
+      'feedback': feedback.trim().isEmpty ? null : feedback.trim(),
+      'evaluator_id': evaluatorId,
+      'evaluator_role': evaluatorRole,
+      'evaluator_name': evaluatorName,
+    };
+
+    final idx = ratings.indexWhere(
+      (r) =>
+          (ratingId != null && r['id'] == ratingId) ||
+          (r['student_id'] == studentId &&
+              r['group_id'] == groupId &&
+              r['activity'] == activity &&
+              r['assignment_date'] == assignmentDate &&
+              r['evaluator_id'] == evaluatorId),
+    );
+    if (idx >= 0) {
+      ratings[idx] = row;
+    } else {
+      ratings.add(row);
+    }
+    return row;
+  }
+
+  @override
+  Future<List<MorningRow>> fetchRatingsForStudent(String studentId) async =>
+      ratings.where((r) => r['student_id'] == studentId).toList();
 }
 
 class _AdminEveningTopicRepository extends MorningRepository {
