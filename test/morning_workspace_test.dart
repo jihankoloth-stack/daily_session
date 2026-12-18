@@ -187,9 +187,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Admin Home shows dynamic counts
+      // Admin Home shows dynamic counts without Normal Users card
       expect(find.text('Active Advisors'), findsOneWidget);
-      expect(find.text('Normal Users'), findsOneWidget);
+      expect(find.text('Normal Users'), findsNothing);
       expect(find.text('Morning Sessions'), findsWidgets);
 
       // Open Advisors tab and verify assigned user counts
@@ -918,13 +918,14 @@ void main() {
   );
 
   testWidgets(
-    'Admin sees all groups and Admin + Advisor evaluations stay separate',
+    'Admin and Advisor share single evaluation per assignment without duplicating',
     (tester) async {
       final repo = _RatingTestRepository();
       repo.ratings.add({
         'id': 'rat-advisor',
         'student_id': 'intern-ashmil',
         'group_id': 'group-1',
+        'group_name': 'Group 1',
         'assignment_id': 'assign-1',
         'activity': 'host',
         'assignment_date': '2026-12-20',
@@ -954,10 +955,23 @@ void main() {
       await tester.tap(find.widgetWithText(NavigationDestination, 'Rating'));
       await tester.pumpAndSettle();
 
-      // Admin sees interns across both advisors and sees Advisor's rating badge,
-      // while Admin's own rating status is still Pending (Rate).
+      // Admin sees Ashmil's existing Advisor evaluation as Completed + View Rating (shared, read-only),
+      // while unrated Other Intern shows Pending + Rate.
       expect(find.text('Ashmil'), findsOneWidget);
-      expect(find.text('Advisor: 4/5'), findsOneWidget);
+      expect(find.text('Evaluated by Advisor · Advisor One'), findsOneWidget);
+      expect(find.text('View Rating'), findsOneWidget);
+      expect(find.text('Completed'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('View Rating'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View Rating'));
+      await tester.pumpAndSettle();
+      expect(find.text('Submitted Evaluation'), findsOneWidget);
+      expect(find.text('Already Evaluated'), findsOneWidget);
+      expect(find.text('Submit Rating'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
       final verticalScroll = find.byWidgetPredicate(
         (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
       );
@@ -967,17 +981,11 @@ void main() {
         scrollable: verticalScroll,
       );
       expect(find.text('Other Intern'), findsOneWidget);
-      expect(find.text('Pending'), findsWidgets);
+      expect(find.text('Pending'), findsOneWidget);
 
-      await tester.scrollUntilVisible(
-        find.text('Ashmil'),
-        -200,
-        scrollable: verticalScroll,
-      );
       await tester.ensureVisible(find.text('Rate').first);
       await tester.tap(find.text('Rate').first);
       await tester.pumpAndSettle();
-      expect(find.text('Other Evaluator Scores (Read-Only)'), findsOneWidget);
 
       await tester.ensureVisible(find.byKey(const ValueKey('score_body_language_9')));
       await tester.tap(find.byKey(const ValueKey('score_body_language_9')));
@@ -993,16 +1001,364 @@ void main() {
       await tester.tap(find.text('Submit Rating'));
       await tester.pumpAndSettle();
 
-      // Separate Admin evaluation saved alongside existing Advisor evaluation.
+      // One evaluation per assignment: Ashmil has Advisor's, Other Intern has Admin's.
       expect(repo.ratings, hasLength(2));
       expect(
-        repo.ratings.where((r) => r['evaluator_role'] == 'advisor'),
+        repo.ratings.where((r) => r['student_id'] == 'intern-ashmil'),
         hasLength(1),
       );
       expect(
-        repo.ratings.where((r) => r['evaluator_role'] == 'admin'),
+        repo.ratings.where((r) => r['student_id'] == 'intern-other'),
         hasLength(1),
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Admin Home Overview removes Normal Users and Clear All clears only scheduled Morning Sessions',
+    (tester) async {
+      final repo = _AdminCleanupAndSyncRepository();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MorningWorkspace(
+            role: UserRole.admin,
+            userId: 'admin-1',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Overview keeps only Active Advisors & Morning Sessions
+      expect(find.text('Active Advisors'), findsOneWidget);
+      expect(find.text('Morning Sessions'), findsWidgets);
+      expect(find.text('1 scheduled'), findsOneWidget);
+      expect(find.text('Normal Users'), findsNothing);
+      expect(find.text('Clear All'), findsOneWidget);
+
+      // Cancel in confirmation dialog leaves sessions intact
+      await tester.ensureVisible(find.text('Clear All'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clear All'));
+      await tester.pumpAndSettle();
+      expect(find.text('Clear All Morning Sessions'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(repo.commandsCalled, isNot(contains('clear_admin_morning_sessions')));
+      expect(find.text('No scheduled morning sessions.'), findsNothing);
+
+      // Confirm clears only scheduled morning sessions & shows snackbar
+      await tester.ensureVisible(find.text('Clear All'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clear All'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+
+      expect(repo.commandsCalled, contains('clear_admin_morning_sessions'));
+      expect(find.text('No scheduled morning sessions.'), findsOneWidget);
+      expect(find.text('Clear All'), findsNothing);
+      expect(find.text('All morning sessions cleared.'), findsOneWidget);
+
+      // Preserved unrelated records: evening topics, groups, users, and completed sessions
+      expect(repo.eveningTopics, hasLength(1));
+      expect(repo.groups, hasLength(1));
+      expect(repo.completedSessionCount, 1);
+      expect(
+        repo.people.where((p) => p['role'] == 'user'),
+        hasLength(2),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Advisor session and participant deletions sync immediately to Admin Advisor Details',
+    (tester) async {
+      final repo = _AdminCleanupAndSyncRepository();
+
+      // 1. Open Advisor workspace, open Group 1 scheduled session, and remove Intern One's activity
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('app-advisor-1'),
+          home: MorningWorkspace(
+            key: const ValueKey('advisor-step-1'),
+            role: UserRole.advisor,
+            userId: 'advisor-1',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Sessions'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Group 1').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Group 1').first);
+      await tester.pumpAndSettle();
+
+      // Remove Intern One's individual activity assignment
+      await tester.ensureVisible(find.byTooltip('Remove assignment').first);
+      await tester.tap(find.byTooltip('Remove assignment').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+
+      expect(repo.commandsCalled, contains('delete_participant_assignment'));
+
+      // Now open Admin workspace and check Advisor Details
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('app-admin-1'),
+          home: MorningWorkspace(
+            key: const ValueKey('admin-step-1'),
+            role: UserRole.admin,
+            userId: 'admin-1',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Advisors'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Advisor One'));
+      await tester.pumpAndSettle();
+
+      // Intern One no longer shows Group 1 Quote of the Day; Intern Two still shows Host
+      expect(find.text('Intern One'), findsOneWidget);
+      expect(find.text('Intern Two'), findsOneWidget);
+      expect(find.textContaining('Quote of the Day'), findsNothing);
+      expect(find.textContaining('Host'), findsOneWidget);
+
+      // 2. Advisor deletes the entire scheduled group session
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('app-advisor-2'),
+          home: MorningWorkspace(
+            key: const ValueKey('advisor-step-2'),
+            role: UserRole.advisor,
+            userId: 'advisor-1',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Sessions'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Group 1').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Group 1').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Delete Session'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+
+      expect(repo.commandsCalled, contains('delete_group_session'));
+
+      // Reopen Admin workspace and check Advisor Details: deleted session/activities are gone
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('app-admin-2'),
+          home: MorningWorkspace(
+            key: const ValueKey('admin-step-2'),
+            role: UserRole.admin,
+            userId: 'admin-1',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Advisors'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Advisor One'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Host'), findsNothing);
+      expect(
+        find.text('No assigned sessions or activities.'),
+        findsNWidgets(2),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'User Home displays read-only performance card, Ratings notification bar, and strict per-user isolation',
+    (tester) async {
+      final repo = _RatingTestRepository();
+      await repo.savePerformanceRating(
+        studentId: 'intern-ashmil',
+        groupId: 'group-1',
+        assignmentId: 'assign-1',
+        activity: 'host',
+        assignmentDate: '2026-12-20',
+        bodyLanguageScore: 8,
+        performanceScore: 9,
+        confidenceScore: 7,
+        voiceModulationScore: 8,
+        feedback: 'Strong stage presence!',
+        evaluatorRole: 'advisor',
+      );
+      await repo.savePerformanceRating(
+        studentId: 'intern-other',
+        groupId: 'group-2',
+        assignmentId: 'assign-2',
+        activity: 'topic',
+        assignmentDate: '2026-12-20',
+        bodyLanguageScore: 6,
+        performanceScore: 6,
+        confidenceScore: 6,
+        voiceModulationScore: 6,
+        feedback: 'Private feedback for other intern',
+        evaluatorRole: 'admin',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MorningWorkspace(
+            role: UserRole.user,
+            userId: 'intern-ashmil',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Ratings notification bar shows new rating alert for Ashmil
+      expect(find.text('Ratings'), findsOneWidget);
+      expect(find.text('1 New'), findsOneWidget);
+      expect(
+        find.text(
+          'Your performance evaluation is available. Check your latest session rating and feedback.',
+        ),
+        findsOneWidget,
+      );
+
+      // Performance card displays all scores & feedback on User Home cleanly
+      await tester.scrollUntilVisible(
+        find.text('Ashmil'),
+        200,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      expect(find.text('Performance Evaluation'), findsOneWidget);
+      expect(find.text('Ashmil'), findsOneWidget);
+      expect(find.text('Group 1 · Host'), findsWidgets);
+      expect(find.text('8/10'), findsWidgets);
+      expect(find.text('4/5 Stars'), findsOneWidget);
+      expect(find.text('Strong stage presence!'), findsWidgets);
+
+      // Strict read-only & data isolation: NO edit/delete controls and NO other student's feedback
+      expect(find.text('Edit'), findsNothing);
+      expect(find.text('Delete'), findsNothing);
+      expect(find.text('Edit Rating'), findsNothing);
+      expect(find.text('Rate'), findsNothing);
+      expect(find.text('Private feedback for other intern'), findsNothing);
+
+      // Scroll back up to Ratings notification bar -> tap marks notification read & opens details
+      await tester.scrollUntilVisible(
+        find.text('Ratings'),
+        -200,
+        scrollable: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      await tester.ensureVisible(find.text('Ratings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ratings'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Performance Details'), findsOneWidget);
+      expect(find.text('Feedback & Remarks'), findsOneWidget);
+      expect(find.text('Strong stage presence!'), findsOneWidget);
+      expect(find.text('Body Language'), findsOneWidget);
+      expect(find.text('Voice Modulation'), findsOneWidget);
+      expect(repo.markedReadIds, hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'User Rating History lists previous evaluations newest-first and opens read-only details',
+    (tester) async {
+      final repo = _RatingTestRepository();
+      await repo.savePerformanceRating(
+        studentId: 'intern-ashmil',
+        groupId: 'group-1',
+        assignmentId: 'assign-old',
+        activity: 'quote',
+        assignmentDate: '2026-12-15',
+        bodyLanguageScore: 6,
+        performanceScore: 6,
+        confidenceScore: 6,
+        voiceModulationScore: 6,
+        feedback: 'Earlier session feedback',
+        evaluatorRole: 'advisor',
+      );
+      await repo.savePerformanceRating(
+        studentId: 'intern-ashmil',
+        groupId: 'group-1',
+        assignmentId: 'assign-1',
+        activity: 'host',
+        assignmentDate: '2026-12-20',
+        bodyLanguageScore: 9,
+        performanceScore: 9,
+        confidenceScore: 9,
+        voiceModulationScore: 9,
+        feedback: 'Latest session excellence',
+        evaluatorRole: 'admin',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MorningWorkspace(
+            role: UserRole.user,
+            userId: 'intern-ashmil',
+            repository: repo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Rating History (2)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rating History (2)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rating History'), findsOneWidget);
+      expect(find.text('2 evaluations recorded'), findsOneWidget);
+      expect(find.text('Latest session excellence'), findsOneWidget);
+      expect(find.text('Earlier session feedback'), findsOneWidget);
+      expect(find.text('Edit'), findsNothing);
+      expect(find.text('Delete'), findsNothing);
+
+      final historyScroll = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      );
+      final newestY = tester.getTopLeft(find.text('Latest session excellence')).dy;
+      await tester.scrollUntilVisible(
+        find.text('Earlier session feedback'),
+        200,
+        scrollable: historyScroll,
+      );
+      await tester.pumpAndSettle();
+      final olderY = tester.getTopLeft(find.text('Earlier session feedback')).dy;
+      expect(newestY, lessThan(olderY + 400));
+
+      // Tapping older history entry opens its complete read-only Performance Details
+      await tester.tap(find.text('Earlier session feedback'));
+      await tester.pumpAndSettle();
+      expect(find.text('Performance Details'), findsOneWidget);
+      expect(find.text('6/10'), findsWidgets);
+      expect(find.text('3/5 Stars'), findsOneWidget);
+      expect(find.text('Earlier session feedback'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1010,14 +1366,33 @@ void main() {
 
 class _RatingTestRepository extends MorningRepository {
   final List<MorningRow> ratings = [];
+  final List<MorningRow> notifications = [];
+  final List<String> markedReadIds = [];
   int _seq = 1;
 
   @override
   Stream<void> watch(String userId) => const Stream.empty();
 
   @override
+  Future<void> triggerPushDispatch() async {}
+
+  @override
+  Future<void> markRead(String id) async {
+    markedReadIds.add(id);
+    for (var i = 0; i < notifications.length; i++) {
+      if (notifications[i]['id'] == id) {
+        notifications[i] = {
+          ...notifications[i],
+          'read_at': DateTime.now().toUtc().toIso8601String(),
+        };
+      }
+    }
+  }
+
+  @override
   Future<Map<String, List<MorningRow>>> load(String role) async {
     final isAdmin = role == 'admin';
+    final isUser = role == 'user';
     return {
       'people': [
         {
@@ -1026,12 +1401,13 @@ class _RatingTestRepository extends MorningRepository {
           'status': 'active',
           'full_name': 'Advisor One',
         },
-        {
-          'id': 'advisor-two',
-          'role': 'advisor',
-          'status': 'active',
-          'full_name': 'Advisor Two',
-        },
+        if (!isUser)
+          {
+            'id': 'advisor-two',
+            'role': 'advisor',
+            'status': 'active',
+            'full_name': 'Advisor Two',
+          },
         {
           'id': 'intern-ashmil',
           'role': 'user',
@@ -1118,7 +1494,14 @@ class _RatingTestRepository extends MorningRepository {
             'status': 'pending',
           },
       ],
-      'ratings': ratings.map((r) => Map<String, dynamic>.from(r)).toList(),
+      'ratings': ratings
+          .where((r) => !isUser || r['student_id'] == 'intern-ashmil')
+          .map((r) => Map<String, dynamic>.from(r))
+          .toList(),
+      'notifications': notifications
+          .where((n) => !isUser || n['recipient_id'] == 'intern-ashmil')
+          .map((n) => Map<String, dynamic>.from(n))
+          .toList(),
     };
   }
 
@@ -1147,10 +1530,26 @@ class _RatingTestRepository extends MorningRepository {
     final evaluatorId = evaluatorRole == 'admin' ? 'admin-one' : 'advisor-one';
     final evaluatorName = evaluatorRole == 'admin' ? 'Admin' : 'Advisor One';
 
+    final existingIdx = ratings.indexWhere(
+      (r) =>
+          (ratingId != null && r['id'] == ratingId) ||
+          (r['student_id'] == studentId &&
+              r['group_id'] == groupId &&
+              r['activity'] == activity &&
+              r['assignment_date'] == assignmentDate),
+    );
+    if (existingIdx >= 0 && ratings[existingIdx]['evaluator_id'] != evaluatorId) {
+      throw Exception('Duplicate evaluation prevented');
+    }
+
+    final id = existingIdx >= 0
+        ? ratings[existingIdx]['id'].toString()
+        : (ratingId ?? 'rat-${_seq++}');
     final row = <String, dynamic>{
-      'id': ratingId ?? 'rat-${_seq++}',
+      'id': id,
       'student_id': studentId,
       'group_id': groupId,
+      'group_name': groupId == 'group-2' ? 'Group 2' : 'Group 1',
       'assignment_id': assignmentId,
       'activity': activity,
       'assignment_date': assignmentDate,
@@ -1164,28 +1563,39 @@ class _RatingTestRepository extends MorningRepository {
       'evaluator_id': evaluatorId,
       'evaluator_role': evaluatorRole,
       'evaluator_name': evaluatorName,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
 
-    final idx = ratings.indexWhere(
-      (r) =>
-          (ratingId != null && r['id'] == ratingId) ||
-          (r['student_id'] == studentId &&
-              r['group_id'] == groupId &&
-              r['activity'] == activity &&
-              r['assignment_date'] == assignmentDate &&
-              r['evaluator_id'] == evaluatorId),
-    );
-    if (idx >= 0) {
-      ratings[idx] = row;
+    if (existingIdx >= 0) {
+      ratings[existingIdx] = row;
     } else {
       ratings.add(row);
+      notifications.add({
+        'id': 'notif-$id',
+        'recipient_id': studentId,
+        'rating_id': id,
+        'assignment_id': assignmentId,
+        'kind': 'rating',
+        'title': 'New Performance Rating',
+        'message':
+            'Your performance evaluation is available. Check your latest session rating and feedback.',
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+        'read_at': null,
+      });
     }
     return row;
   }
 
   @override
-  Future<List<MorningRow>> fetchRatingsForStudent(String studentId) async =>
-      ratings.where((r) => r['student_id'] == studentId).toList();
+  Future<List<MorningRow>> fetchRatingsForStudent(String studentId) async {
+    final rows = ratings.where((r) => r['student_id'] == studentId).toList();
+    rows.sort(
+      (a, b) => (b['assignment_date']?.toString() ?? '').compareTo(
+        a['assignment_date']?.toString() ?? '',
+      ),
+    );
+    return rows;
+  }
 }
 
 class _AdminEveningTopicRepository extends MorningRepository {
@@ -1881,6 +2291,169 @@ class _AdvisorStatefulRepository extends MorningRepository {
           'notes': m['activity_notes'],
           'status': 'pending',
         });
+      }
+    }
+  }
+}
+
+class _AdminCleanupAndSyncRepository extends MorningRepository {
+  final List<String> commandsCalled = [];
+  final List<MorningRow> people = [
+    {
+      'id': 'advisor-1',
+      'role': 'advisor',
+      'status': 'active',
+      'full_name': 'Advisor One',
+      'email': 'advisor1@example.invalid',
+    },
+    {
+      'id': 'intern-1',
+      'role': 'user',
+      'status': 'active',
+      'advisor_id': 'advisor-1',
+      'full_name': 'Intern One',
+      'email': 'intern1@example.invalid',
+    },
+    {
+      'id': 'intern-2',
+      'role': 'user',
+      'status': 'active',
+      'advisor_id': 'advisor-1',
+      'full_name': 'Intern Two',
+      'email': 'intern2@example.invalid',
+    },
+  ];
+  final List<MorningRow> groups = [
+    {
+      'id': 'group-1',
+      'advisor_id': 'advisor-1',
+      'code': 'G1',
+      'name': 'Group 1',
+    },
+  ];
+  final List<MorningRow> memberships = [
+    {
+      'advisor_id': 'advisor-1',
+      'group_id': 'group-1',
+      'intern_id': 'intern-1',
+      'activity': 'quote',
+    },
+    {
+      'advisor_id': 'advisor-1',
+      'group_id': 'group-1',
+      'intern_id': 'intern-2',
+      'activity': 'host',
+    },
+  ];
+  final List<MorningRow> sessions = [
+    {
+      'id': 'session-sched-1',
+      'advisor_id': 'advisor-1',
+      'session_date': DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30)).toIso8601String().substring(0, 10),
+      'status': 'scheduled',
+      'scope': 'advisor',
+    },
+    {
+      'id': 'session-comp-1',
+      'advisor_id': 'advisor-1',
+      'session_date': '2026-12-01',
+      'status': 'completed',
+      'scope': 'admin',
+    },
+  ];
+  final List<MorningRow> assignments = [
+    {
+      'id': 'assign-1',
+      'session_id': 'session-sched-1',
+      'advisor_id': 'advisor-1',
+      'group_id': 'group-1',
+      'group_name': 'Group 1',
+      'category': 'quote',
+      'content': 'Morning session activities for Group 1',
+      'scheduled_time': '09:00:00',
+      'status': 'scheduled',
+    },
+  ];
+  final List<MorningRow> participants = [
+    {
+      'assignment_id': 'assign-1',
+      'intern_id': 'intern-1',
+      'activity': 'quote',
+      'status': 'pending',
+    },
+    {
+      'assignment_id': 'assign-1',
+      'intern_id': 'intern-2',
+      'activity': 'host',
+      'status': 'pending',
+    },
+  ];
+  final List<MorningRow> eveningTopics = [
+    {
+      'id': 'evening-1',
+      'topic': 'Importance of Teamwork',
+      'scheduled_date': '2026-12-20',
+    },
+  ];
+
+  int get completedSessionCount =>
+      sessions.where((s) => s['status'] == 'completed').length;
+
+  @override
+  Stream<void> watch(String userId) => const Stream.empty();
+
+  @override
+  Future<void> triggerPushDispatch() async {}
+
+  @override
+  Future<Map<String, List<MorningRow>>> load(String role) async => {
+    'people': people,
+    'groups': groups,
+    'memberships': memberships,
+    'sessions': List<MorningRow>.from(sessions),
+    'assignments': List<MorningRow>.from(assignments),
+    'participants': List<MorningRow>.from(participants),
+    if (role == 'admin') 'evening_topics': eveningTopics,
+    'topics': <MorningRow>[],
+    'leaves': <MorningRow>[],
+    'replacements': <MorningRow>[],
+    'notifications': <MorningRow>[],
+  };
+
+  @override
+  Future<List<MorningRow>> fetchUsersForAdvisor(String advisorId) async => people
+      .where((p) => p['role'] == 'user' && p['advisor_id'] == advisorId)
+      .toList();
+
+  @override
+  Future<void> command(String action, MorningRow args) async {
+    commandsCalled.add(action);
+    if (action == 'clear_admin_morning_sessions') {
+      for (var i = 0; i < sessions.length; i++) {
+        if (sessions[i]['status'] == 'scheduled') {
+          sessions[i] = {...sessions[i], 'status': 'cancelled'};
+        }
+      }
+      sessions.removeWhere(
+        (s) => s['status'] == 'cancelled' && s['scope'] == 'admin',
+      );
+    } else if (action == 'delete_participant_assignment') {
+      participants.removeWhere(
+        (p) =>
+            p['assignment_id'] == args['assignment_id'] &&
+            p['intern_id'] == args['intern_id'],
+      );
+    } else if (action == 'delete_group_session') {
+      final assignmentId = args['assignment_id']?.toString();
+      final assignment = assignments
+          .where((a) => a['id'] == assignmentId)
+          .firstOrNull;
+      final sessionId = assignment?['session_id']?.toString();
+      participants.removeWhere((p) => p['assignment_id'] == assignmentId);
+      assignments.removeWhere((a) => a['id'] == assignmentId);
+      if (sessionId != null &&
+          !assignments.any((a) => a['session_id'] == sessionId)) {
+        sessions.removeWhere((s) => s['id'] == sessionId);
       }
     }
   }

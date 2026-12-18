@@ -2216,6 +2216,49 @@ class _AdvisorMorningSessionDetailScreenState
     extends State<AdvisorMorningSessionDetailScreen> {
   bool _busy = false;
 
+  Future<void> _deleteSession() async {
+    if (_busy) return;
+    final ok = await widget.confirmAction(
+      'Delete Morning Session',
+      'Delete this scheduled morning session and remove all assigned intern activities? This will also update the Admin view.',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    var deleted = false;
+    try {
+      deleted = await widget.runCommand('delete_group_session', {
+        'assignment_id': widget.assignmentId,
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (deleted && mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _removeParticipantAssignment({
+    required String internId,
+    required String internName,
+    required String activityLabel,
+  }) async {
+    if (_busy) return;
+    final ok = await widget.confirmAction(
+      'Remove Assigned Activity',
+      'Remove "$activityLabel" for $internName from this session?',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await widget.runCommand('delete_participant_assignment', {
+        'assignment_id': widget.assignmentId,
+        'intern_id': internId,
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _toggleLeave({
     required String internId,
     required String internName,
@@ -2558,6 +2601,14 @@ class _AdvisorMorningSessionDetailScreenState
             title: Text(
               assignment['group_name']?.toString() ?? 'Morning Session',
             ),
+            actions: [
+              if (status != 'completed')
+                IconButton(
+                  tooltip: 'Delete Session',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: _busy ? null : _deleteSession,
+                ),
+            ],
           ),
           body: RefreshIndicator(
             onRefresh: widget.reloadWorkspace,
@@ -2900,6 +2951,22 @@ class _AdvisorMorningSessionDetailScreenState
                                                 : 'completed',
                                           },
                                         ),
+                                      ),
+                                    if (status == 'scheduled')
+                                      IconButton(
+                                        tooltip: 'Remove assignment',
+                                        icon: const Icon(
+                                          Icons.delete_outline,
+                                          size: 20,
+                                          color: AppTheme.errorRed,
+                                        ),
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _removeParticipantAssignment(
+                                                internId: internId,
+                                                internName: internName,
+                                                activityLabel: activityLabel,
+                                              ),
                                       ),
                                   ],
                                 ),

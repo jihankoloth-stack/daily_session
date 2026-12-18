@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
+import 'package:mini_project/models/student_rating_model.dart';
 import 'package:mini_project/models/user_model.dart';
 import 'package:mini_project/providers/auth_provider.dart';
 import 'package:mini_project/screens/morning/advisor_morning_views.dart';
@@ -129,7 +130,22 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     if (tap.notificationId != null) {
       unawaited(_repository.markRead(tap.notificationId!));
     }
+    if (tap.kind == 'rating' && !_admin && !_advisor) {
+      unawaited(_openRatingFromTap(tap.ratingId));
+      return;
+    }
     unawaited(_reload());
+  }
+
+  Future<void> _openRatingFromTap(String? ratingId) async {
+    await _reload();
+    if (!mounted) return;
+    final ratings = _userOwnRatings;
+    if (ratings.isEmpty) return;
+    final match = ratingId == null
+        ? ratings.first
+        : ratings.where((r) => r.id == ratingId).firstOrNull ?? ratings.first;
+    await _openUserPerformanceDetail(match);
   }
 
   void _queueReload() {
@@ -159,6 +175,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       }
       if (error.message.contains('morning_group_')) {
         return 'That group code, name, or session assignment already exists.';
+      }
+      if (error.message.contains('student_performance_ratings_unique_eval')) {
+        return 'An evaluation has already been submitted for this intern, group, activity, and date.';
       }
       return 'This record already exists.';
     }
@@ -227,6 +246,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         feedback: feedback,
         evaluatorRole: widget.role.name,
       );
+      unawaited(_repository.triggerPushDispatch());
       await _reload();
       return true;
     } catch (error) {
@@ -271,7 +291,11 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     context,
   ).showSnackBar(SnackBar(content: Text(message)));
 
-  Future<bool> _confirm(String title, String message) async =>
+  Future<bool> _confirm(
+    String title,
+    String message, {
+    String cancelLabel = 'Back',
+  }) async =>
       await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
@@ -280,7 +304,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Back'),
+              child: Text(cancelLabel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
@@ -291,11 +315,23 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       ) ??
       false;
 
+  Future<void> _clearAllMorningSessions() async {
+    if (_saving) return;
+    final confirmed = await _confirm(
+      'Clear All Morning Sessions',
+      'All scheduled Morning Session entries will be removed from the Morning Session list. Users, groups, and evening session topics will not be affected.',
+      cancelLabel: 'Cancel',
+    );
+    if (!confirmed || !mounted) return;
+    final ok = await _save('clear_admin_morning_sessions', {});
+    if (ok && mounted) {
+      _message('All morning sessions cleared.');
+    }
+  }
+
   String _date(Object? value) {
     final date = DateTime.tryParse(value?.toString() ?? '');
-    return date == null
-        ? 'Date unavailable'
-        : MaterialLocalizations.of(context).formatMediumDate(date);
+    return date == null ? 'Date unavailable' : DateFormat('MMM d, y').format(date);
   }
 
   Future<void> _schedule(MorningRow advisor) async {
@@ -589,6 +625,55 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     );
   }
 
+  List<String> _internActivitiesForAdvisor(String advisorId, String internId) {
+    final entries = <String>[];
+    for (final p in _where('participants', 'intern_id', internId)) {
+      final assignment = _byId('assignments', p['assignment_id']);
+      if (assignment == null ||
+          assignment['status'] == 'cancelled' ||
+          assignment['advisor_id']?.toString() != advisorId) {
+        continue;
+      }
+      final session = _byId('sessions', assignment['session_id']);
+      if (session == null || session['status'] == 'cancelled') continue;
+      final activityLabel = _categoryLabel(
+        p['activity'] ?? assignment['category'],
+      );
+      final groupName = assignment['group_name']?.toString().trim();
+      final prefix = (groupName != null && groupName.isNotEmpty)
+          ? '$groupName · '
+          : '';
+      final statusSuffix = p['status'] == 'completed' ? ' (Completed)' : '';
+      entries.add(
+        '$prefix$activityLabel · ${_date(session['session_date'])}$statusSuffix',
+      );
+    }
+    for (final rep in _rows('replacements')) {
+      if (rep['status'] != 'active' ||
+          rep['replacement_intern_id']?.toString() != internId) {
+        continue;
+      }
+      final assignment = _byId('assignments', rep['assignment_id']);
+      if (assignment == null ||
+          assignment['status'] == 'cancelled' ||
+          assignment['advisor_id']?.toString() != advisorId) {
+        continue;
+      }
+      final session = _byId('sessions', assignment['session_id']);
+      if (session == null || session['status'] == 'cancelled') continue;
+      entries.add(
+        'Replacement · ${_categoryLabel(rep['activity'])} · ${_date(rep['session_date'])}',
+      );
+    }
+    for (final topic in _where('topics', 'intern_id', internId)) {
+      if (topic['advisor_id']?.toString() != advisorId) continue;
+      final content = (topic['content']?.toString() ?? '').trim();
+      final label = _categoryLabel(topic['category']);
+      entries.add(content.isEmpty ? label : '$label · $content');
+    }
+    return entries;
+  }
+
   Future<void> _advisorDetails(MorningRow advisor) async {
     final id = advisor['id']?.toString() ?? '';
     await Navigator.of(context).push(
@@ -601,7 +686,11 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
           role: widget.role,
           userId: widget.userId,
           errorFormatter: _errorText,
-          sessionsForAdvisor: () => _where('sessions', 'advisor_id', id),
+          sessionsForAdvisor: () => _where(
+            'sessions',
+            'advisor_id',
+            id,
+          ).where((s) => s['status'] != 'cancelled').toList(),
           sessionTileBuilder: _sessionTile,
           groupNameForUser: (internId) {
             final membership = _where(
@@ -613,6 +702,8 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
             if (group == null) return null;
             return '${group['code']} · ${group['name']}';
           },
+          activitiesForUser: (internId) =>
+              _internActivitiesForAdvisor(id, internId),
           onScheduleSession: () => _schedule(advisor),
         ),
       ),
@@ -747,7 +838,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                 'assignments',
                 'session_id',
                 session['id'],
-              ))
+              ).where((a) => a['status'] != 'cancelled'))
                 Card(
                   child: ListTile(
                     title: Text(row['group_name']?.toString() ?? ''),
@@ -816,63 +907,127 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       UserRole.user => 'Intern Dashboard',
     }, style: Theme.of(context).textTheme.headlineSmall),
     if (_admin) ...[
-      _section('Overview', [
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.people_outline, color: AppTheme.navyBlue),
-            title: const Text('Active Advisors'),
-            subtitle: const Text('Tap to view advisors and assigned users'),
-            trailing: Text(
-              '${_activeAdvisors.length}',
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.primaryColor,
-              ),
-            ),
-            onTap: () => setState(() => _tab = 1),
-          ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+        child: Text(
+          'Overview',
+          style: Theme.of(context).textTheme.titleMedium,
         ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.person_outline, color: AppTheme.navyBlue),
-            title: const Text('Normal Users'),
-            subtitle: Text(
-              '${_people('user').where((u) => u['advisor_id'] != null).length} linked to advisors',
-            ),
-            trailing: Text(
-              '${_people('user').length}',
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.primaryColor,
+      ),
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final activeAdvisorsCount = _activeAdvisors.length;
+          final allSessionsCount = _rows(
+            'sessions',
+          ).where((s) => s['status'] != 'cancelled').length;
+          final scheduledCount = _rows(
+            'sessions',
+          ).where((s) => s['status'] == 'scheduled').length;
+
+          Widget buildOverviewCard({
+            required IconData icon,
+            required String title,
+            required String subtitle,
+            required int count,
+            required VoidCallback onTap,
+          }) {
+            return Card(
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: AppTheme.cardSoftBlue,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              icon,
+                              size: 20,
+                              color: AppTheme.navyBlue,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '$count',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.primaryColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          color: AppTheme.deepNavy,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.mutedText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
+            );
+          }
+
+          final advisorsCard = buildOverviewCard(
+            icon: Icons.people_outline,
+            title: 'Active Advisors',
+            subtitle: 'Tap to view advisors and assigned users',
+            count: activeAdvisorsCount,
             onTap: () => setState(() => _tab = 1),
-          ),
-        ),
-        Card(
-          child: ListTile(
-            leading: const Icon(
-              Icons.calendar_month_outlined,
-              color: AppTheme.navyBlue,
-            ),
-            title: const Text('Morning Sessions'),
-            subtitle: Text(
-              '${_rows('sessions').where((s) => s['status'] == 'scheduled').length} scheduled',
-            ),
-            trailing: Text(
-              '${_rows('sessions').length}',
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.primaryColor,
-              ),
-            ),
+          );
+          final sessionsCard = buildOverviewCard(
+            icon: Icons.calendar_month_outlined,
+            title: 'Morning Sessions',
+            subtitle: '$scheduledCount scheduled',
+            count: allSessionsCount,
             onTap: () => setState(() => _tab = 2),
-          ),
-        ),
-      ]),
+          );
+
+          if (constraints.maxWidth < 340) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                advisorsCard,
+                const SizedBox(height: 8),
+                sessionsCard,
+              ],
+            );
+          }
+
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: advisorsCard),
+                const SizedBox(width: 10),
+                Expanded(child: sessionsCard),
+              ],
+            ),
+          );
+        },
+      ),
       _section(
         'Advisors Summary',
         _activeAdvisors
@@ -884,13 +1039,48 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     if (_advisor) ..._advisorHomeWidgets(),
     if (!_admin && !_advisor) ..._userHomeWidgets(),
     if (_admin)
-      _section(
-        'Morning sessions',
-        _rows('sessions')
-            .where((row) => row['status'] == 'scheduled')
-            .take(4)
-            .map(_sessionTile)
-            .toList(),
+      Builder(
+        builder: (context) {
+          final scheduledSessions = _rows(
+            'sessions',
+          ).where((row) => row['status'] == 'scheduled').toList();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Morning sessions',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    if (scheduledSessions.isNotEmpty)
+                      TextButton.icon(
+                        onPressed: _saving ? null : _clearAllMorningSessions,
+                        icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                        label: const Text('Clear All'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppTheme.errorRed,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (scheduledSessions.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(18),
+                    child: Text('No scheduled morning sessions.'),
+                  ),
+                )
+              else
+                ...scheduledSessions.take(4).map(_sessionTile),
+            ],
+          );
+        },
       ),
   ];
 
@@ -989,6 +1179,26 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         userEntries.where((e) => e.dateKey == todayKey).toList();
     final upcomingItems =
         userEntries.where((e) => e.dateKey.compareTo(todayKey) > 0).toList();
+    final userRatings = _userOwnRatings;
+    final ratingNotifications = _rows('notifications')
+        .where((n) => n['kind'] == 'rating')
+        .toList()
+      ..sort(
+        (a, b) => (b['created_at']?.toString() ?? '').compareTo(
+          a['created_at']?.toString() ?? '',
+        ),
+      );
+    final unreadRatingNotifs = ratingNotifications
+        .where((n) => n['read_at'] == null)
+        .toList();
+    final activeRatingNotif = unreadRatingNotifs.isNotEmpty
+        ? unreadRatingNotifs.first
+        : ratingNotifications.firstOrNull;
+    final selfProfile = _byId('people', widget.userId);
+    final selfName = selfProfile != null
+        ? _name(selfProfile['id'])
+        : (_tryReadAuth()?.displayName ?? 'Intern');
+    final selfPhotoUrl = selfProfile?['photo_url']?.toString();
 
     Widget activityHeroCard(({
       MorningRow assignment,
@@ -1092,6 +1302,14 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
 
     return [
       const SizedBox(height: 10),
+      if (activeRatingNotif != null || userRatings.isNotEmpty) ...[
+        _buildUserRatingsNotificationBar(
+          unreadCount: unreadRatingNotifs.length,
+          latestNotification: activeRatingNotif,
+          latestRating: userRatings.firstOrNull,
+        ),
+        const SizedBox(height: 10),
+      ],
       if (todayItems.isNotEmpty)
         for (final item in todayItems) activityHeroCard(item)
       else
@@ -1193,6 +1411,169 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                   ),
               ],
       ),
+      if (userRatings.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Performance Evaluation',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _openUserRatingHistory,
+                icon: const Icon(Icons.history_rounded, size: 18),
+                label: Text('Rating History (${userRatings.length})'),
+              ),
+            ],
+          ),
+        ),
+        Builder(
+          builder: (context) {
+            final latest = userRatings.first;
+            final groupName = _ratingGroupName(latest);
+            final activityLabel = MorningActivityCatalog.labelFor(
+              latest.activity,
+              fallback: latest.activity,
+            );
+            final formattedDate = _date(latest.assignmentDate);
+            return UserPerformanceCard(
+              rating: latest,
+              studentName: selfName,
+              studentPhotoUrl: selfPhotoUrl,
+              groupName: groupName,
+              activityLabel: activityLabel,
+              formattedDate: formattedDate,
+              isLatest: true,
+              onTap: () => _openUserPerformanceDetail(latest),
+              onOpenHistory: _openUserRatingHistory,
+            );
+          },
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Rating History',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              TextButton(
+                onPressed: _openUserRatingHistory,
+                child: const Text('View All'),
+              ),
+            ],
+          ),
+        ),
+        for (final rating in userRatings)
+          Builder(
+            builder: (context) {
+              final groupName = _ratingGroupName(rating);
+              final activityLabel = MorningActivityCatalog.labelFor(
+                rating.activity,
+                fallback: rating.activity,
+              );
+              final formattedDate = _date(rating.assignmentDate);
+              return Card(
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => _openUserPerformanceDetail(rating),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '$groupName · $activityLabel',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14.5,
+                                      color: AppTheme.navyBlue,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    formattedDate,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.mutedText,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '${StudentPerformanceRating.formatNumeric(rating.overallScore)}/10',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 16,
+                                    color: AppTheme.primaryColor,
+                                  ),
+                                ),
+                                FiveStarRatingDisplay(
+                                  starRating: rating.starRating,
+                                  size: 14,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            AdvisorBadgeChip(
+                              label:
+                                  'Body Language: ${rating.bodyLanguageScore}/10',
+                            ),
+                            AdvisorBadgeChip(
+                              label:
+                                  'Performance: ${rating.performanceScore}/10',
+                            ),
+                            AdvisorBadgeChip(
+                              label: 'Confidence: ${rating.confidenceScore}/10',
+                            ),
+                            AdvisorBadgeChip(
+                              label:
+                                  'Voice Modulation: ${rating.voiceModulationScore}/10',
+                            ),
+                          ],
+                        ),
+                        if ((rating.feedback ?? '').trim().isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            rating.feedback!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppTheme.deepNavy,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
       if (_rows('topics').isNotEmpty)
         _section(
           'Assigned topics',
@@ -1219,7 +1600,209 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
               ),
             ),
         ]),
+      if (userRatings.isEmpty)
+        _section('Performance Evaluation', const [
+          Card(
+            child: Padding(
+              padding: EdgeInsets.all(18),
+              child: Row(
+                children: [
+                  Icon(Icons.star_outline_rounded, color: AppTheme.primaryColor),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'No performance evaluation submitted yet. Your latest session rating and feedback will appear here.',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ]),
     ];
+  }
+
+  List<StudentPerformanceRating> get _userOwnRatings {
+    final ratings = _rows('ratings')
+        .where((row) => row['student_id']?.toString() == widget.userId)
+        .map(StudentPerformanceRating.fromRow)
+        .toList();
+    ratings.sort((a, b) {
+      final byDate = b.assignmentDate.compareTo(a.assignmentDate);
+      if (byDate != 0) return byDate;
+      final at = a.updatedAt ?? a.createdAt ?? DateTime(2000);
+      final bt = b.updatedAt ?? b.createdAt ?? DateTime(2000);
+      return bt.compareTo(at);
+    });
+    return ratings;
+  }
+
+  String _ratingGroupName(StudentPerformanceRating rating) {
+    final snap = rating.groupName?.trim();
+    if (snap != null && snap.isNotEmpty) return snap;
+    final live = _byId('groups', rating.groupId)?['name']?.toString().trim();
+    return (live != null && live.isNotEmpty) ? live : 'Group';
+  }
+
+  Future<void> _openUserPerformanceDetail(StudentPerformanceRating rating) async {
+    final selfProfile = _byId('people', widget.userId);
+    final selfName = selfProfile != null
+        ? _name(selfProfile['id'])
+        : (_tryReadAuth()?.displayName ?? 'Intern');
+    final selfPhotoUrl = selfProfile?['photo_url']?.toString();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => UserPerformanceDetailScreen(
+          rating: rating,
+          studentName: selfName,
+          studentPhotoUrl: selfPhotoUrl,
+          groupName: _ratingGroupName(rating),
+          activityLabel: MorningActivityCatalog.labelFor(
+            rating.activity,
+            fallback: rating.activity,
+          ),
+          formattedDate: _date(rating.assignmentDate),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openUserRatingHistory() async {
+    final selfProfile = _byId('people', widget.userId);
+    final selfName = selfProfile != null
+        ? _name(selfProfile['id'])
+        : (_tryReadAuth()?.displayName ?? 'Intern');
+    final selfPhotoUrl = selfProfile?['photo_url']?.toString();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => UserRatingHistoryScreen(
+          studentName: selfName,
+          studentPhotoUrl: selfPhotoUrl,
+          ratings: _userOwnRatings,
+          groupNameFor: _ratingGroupName,
+          formatDate: _date,
+          onRefresh: _reload,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openRatingNotification(MorningRow? notifRow) async {
+    try {
+      if (notifRow != null &&
+          notifRow['id'] != null &&
+          notifRow['read_at'] == null) {
+        await _repository.markRead(notifRow['id'].toString());
+        await _reload();
+      }
+      if (!mounted) return;
+      final ratings = _userOwnRatings;
+      if (ratings.isEmpty) {
+        await _openUserRatingHistory();
+        return;
+      }
+      final targetId = notifRow?['rating_id']?.toString();
+      final assignmentId = notifRow?['assignment_id']?.toString();
+      final match =
+          (targetId != null
+              ? ratings.where((r) => r.id == targetId).firstOrNull
+              : null) ??
+          (assignmentId != null
+              ? ratings.where((r) => r.assignmentId == assignmentId).firstOrNull
+              : null) ??
+          ratings.first;
+      await _openUserPerformanceDetail(match);
+    } catch (error) {
+      if (mounted) _message(_errorText(error));
+    }
+  }
+
+  Widget _buildUserRatingsNotificationBar({
+    required int unreadCount,
+    required MorningRow? latestNotification,
+    required StudentPerformanceRating? latestRating,
+  }) {
+    final hasUnread = unreadCount > 0;
+    final message =
+        latestNotification?['message']?.toString() ??
+        'Your performance evaluation is available. Check your latest session rating and feedback.';
+    return Card(
+      color: hasUnread ? AppTheme.cardSoftBlue : Colors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: hasUnread ? AppTheme.primaryColor : AppTheme.outline,
+          width: hasUnread ? 1.5 : 1,
+        ),
+      ),
+      child: InkWell(
+        onTap: () => latestNotification != null
+            ? _openRatingNotification(latestNotification)
+            : (latestRating != null
+                  ? _openUserPerformanceDetail(latestRating)
+                  : _openUserRatingHistory()),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: hasUnread
+                      ? AppTheme.primaryColor
+                      : AppTheme.cardSoftBlue,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.star_rounded,
+                  color: hasUnread ? Colors.white : AppTheme.navyBlue,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text(
+                          'Ratings',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.navyBlue,
+                          ),
+                        ),
+                        if (hasUnread) ...[
+                          const SizedBox(width: 8),
+                          AdvisorBadgeChip(
+                            label: '$unreadCount New',
+                            backgroundColor: AppTheme.primaryColor,
+                            textColor: Colors.white,
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      message,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppTheme.deepNavy,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.chevron_right_rounded, color: AppTheme.navyBlue),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   AppAuthProvider? _tryReadAuth() {
@@ -2587,7 +3170,10 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       return [
         _section(
           'Morning sessions',
-          _rows('sessions').map(_sessionTile).toList(),
+          _rows('sessions')
+              .where((row) => row['status'] != 'cancelled')
+              .map(_sessionTile)
+              .toList(),
         ),
       ];
     }
@@ -2595,7 +3181,10 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
       return [
         _section(
           'Morning sessions',
-          _rows('sessions').map(_sessionTile).toList(),
+          _rows('sessions')
+              .where((row) => row['status'] != 'cancelled')
+              .map(_sessionTile)
+              .toList(),
         ),
       ];
     }
@@ -2691,48 +3280,71 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
 
   Future<void> _notifications() => _detail(
     'Notifications',
-    () => [
-      _section('Inbox', [
-        for (final row in _rows('notifications'))
-          Card(
-            child: ListTile(
-              leading: Icon(
-                row['read_at'] == null
-                    ? Icons.mark_email_unread_outlined
-                    : Icons.mark_email_read_outlined,
-              ),
-              title: Text(row['title'].toString()),
-              subtitle: Text('${row['message']}\n${_date(row['created_at'])}'),
-              isThreeLine: true,
-              onTap: () async {
-                try {
-                  await _repository.markRead(row['id'] as String);
-                  await _reload();
-                  if (!mounted) return;
-                  final session = _byId('sessions', row['session_id']);
-                  final assignment = _byId('assignments', row['assignment_id']);
-                  await _detail(
-                    row['title'].toString(),
-                    () => [
-                      ListTile(
-                        title: Text(row['message'].toString()),
-                        subtitle: session == null
-                            ? null
-                            : Text(
-                                '${_date(session['session_date'])} · ${session['status']}',
-                              ),
-                      ),
-                      if (assignment != null) _topicTile(assignment),
-                    ],
-                  );
-                } catch (error) {
-                  if (mounted) _message(_errorText(error));
-                }
-              },
+    () {
+      final all = _rows('notifications');
+      final ratingRows = all.where((r) => r['kind'] == 'rating').toList();
+      final otherRows = all.where((r) => r['kind'] != 'rating').toList();
+      Widget notifCard(MorningRow row) {
+        final isRating = row['kind'] == 'rating';
+        return Card(
+          child: ListTile(
+            leading: Icon(
+              isRating
+                  ? Icons.star_rounded
+                  : (row['read_at'] == null
+                        ? Icons.mark_email_unread_outlined
+                        : Icons.mark_email_read_outlined),
+              color: isRating ? AppTheme.primaryColor : null,
             ),
+            title: Text(row['title'].toString()),
+            subtitle: Text('${row['message']}\n${_date(row['created_at'])}'),
+            isThreeLine: true,
+            trailing: row['read_at'] == null
+                ? const Icon(
+                    Icons.circle,
+                    size: 10,
+                    color: AppTheme.primaryColor,
+                  )
+                : null,
+            onTap: () async {
+              if (isRating && !_admin && !_advisor) {
+                await _openRatingNotification(row);
+                return;
+              }
+              try {
+                await _repository.markRead(row['id'] as String);
+                await _reload();
+                if (!mounted) return;
+                final session = _byId('sessions', row['session_id']);
+                final assignment = _byId('assignments', row['assignment_id']);
+                await _detail(
+                  row['title'].toString(),
+                  () => [
+                    ListTile(
+                      title: Text(row['message'].toString()),
+                      subtitle: session == null
+                          ? null
+                          : Text(
+                              '${_date(session['session_date'])} · ${session['status']}',
+                            ),
+                    ),
+                    if (assignment != null) _topicTile(assignment),
+                  ],
+                );
+              } catch (error) {
+                if (mounted) _message(_errorText(error));
+              }
+            },
           ),
-      ]),
-    ],
+        );
+      }
+
+      return [
+        if (!_admin && !_advisor)
+          _section('Ratings', ratingRows.map(notifCard).toList()),
+        _section('Inbox', otherRows.map(notifCard).toList()),
+      ];
+    },
   );
 
   @override
@@ -3035,6 +3647,7 @@ class _AdvisorDetailsScreen extends StatefulWidget {
     required this.sessionsForAdvisor,
     required this.sessionTileBuilder,
     required this.groupNameForUser,
+    required this.activitiesForUser,
     required this.onScheduleSession,
   });
 
@@ -3048,6 +3661,7 @@ class _AdvisorDetailsScreen extends StatefulWidget {
   final List<MorningRow> Function() sessionsForAdvisor;
   final Widget Function(MorningRow session) sessionTileBuilder;
   final String? Function(Object? userId) groupNameForUser;
+  final List<String> Function(String userId) activitiesForUser;
   final VoidCallback onScheduleSession;
 
   @override
@@ -3322,7 +3936,9 @@ class _AdvisorDetailsScreenState extends State<_AdvisorDetailsScreen> {
     final email = user['email']?.toString() ?? '';
     final phone = user['phone']?.toString() ?? '';
     final isActive = user['status'] == 'active';
+    final internId = user['id']?.toString() ?? '';
     final groupName = widget.groupNameForUser(user['id']);
+    final activities = widget.activitiesForUser(internId);
 
     return Card(
       child: ListTile(
@@ -3363,6 +3979,49 @@ class _AdvisorDetailsScreenState extends State<_AdvisorDetailsScreen> {
                   ),
               ],
             ),
+            if (activities.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppTheme.cardSoftBlue,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Assigned Sessions & Activities',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.navyBlue,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    for (final entry in activities)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          '• $entry',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.deepNavy,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              const SizedBox(height: 6),
+              const Text(
+                'No assigned sessions or activities.',
+                style: TextStyle(fontSize: 12, color: AppTheme.mutedText),
+              ),
+            ],
           ],
         ),
         isThreeLine: email.isNotEmpty || phone.isNotEmpty,

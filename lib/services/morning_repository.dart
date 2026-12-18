@@ -44,8 +44,7 @@ class MorningRepository {
       'replacements': 'morning_activity_replacements',
       'notifications': 'morning_notifications',
       if (role == 'admin') 'evening_topics': 'evening_session_topics',
-      if (role == 'admin' || role == 'advisor')
-        'ratings': 'student_performance_ratings',
+      'ratings': 'student_performance_ratings',
     };
     const order = {
       'people': 'id',
@@ -199,9 +198,11 @@ class MorningRepository {
     await _client.from('evening_session_topics').delete().eq('id', id);
   }
 
-  /// Creates or updates a single evaluator's performance rating for an intern.
+  /// Creates or updates a single shared performance rating for an intern.
   ///
-  /// Enforces one evaluation per `(student_id, group_id, activity, assignment_date, evaluator_id)`.
+  /// Enforces ONE evaluation per `(student_id, group_id, activity, assignment_date)`
+  /// across Admin and Advisor. Throws a duplicate error if another evaluator
+  /// already submitted an evaluation for the same slot.
   Future<MorningRow> savePerformanceRating({
     String? ratingId,
     required String studentId,
@@ -246,35 +247,40 @@ class MorningRepository {
     }
 
     final actorId = _client.auth.currentUser?.id;
-    if (actorId != null) {
-      final existing = await _client
-          .from('student_performance_ratings')
-          .select('id')
-          .eq('student_id', studentId)
-          .eq('group_id', groupId)
-          .eq('activity', activity.trim())
-          .eq('assignment_date', assignmentDate)
-          .eq('evaluator_id', actorId)
-          .maybeSingle();
-      if (existing != null && existing['id'] != null) {
-        final updated = await _client
-            .from('student_performance_ratings')
-            .update({
-              'assignment_id': assignmentId,
-              'body_language_score': bodyLanguageScore,
-              'performance_score': performanceScore,
-              'confidence_score': confidenceScore,
-              'voice_modulation_score': voiceModulationScore,
-              'overall_score': overall,
-              'star_rating': stars,
-              'feedback': cleanFeedback,
-              'updated_at': DateTime.now().toUtc().toIso8601String(),
-            })
-            .eq('id', existing['id'].toString())
-            .select()
-            .single();
-        return MorningRow.from(updated);
+    final existing = await _client
+        .from('student_performance_ratings')
+        .select('id, evaluator_id')
+        .eq('student_id', studentId)
+        .eq('group_id', groupId)
+        .eq('activity', activity.trim())
+        .eq('assignment_date', assignmentDate)
+        .maybeSingle();
+
+    if (existing != null && existing['id'] != null) {
+      if (actorId == null || existing['evaluator_id']?.toString() != actorId) {
+        throw const PostgrestException(
+          message:
+              'An evaluation has already been submitted for this intern, group, activity, and date.',
+          code: '23505',
+        );
       }
+      final updated = await _client
+          .from('student_performance_ratings')
+          .update({
+            'assignment_id': assignmentId,
+            'body_language_score': bodyLanguageScore,
+            'performance_score': performanceScore,
+            'confidence_score': confidenceScore,
+            'voice_modulation_score': voiceModulationScore,
+            'overall_score': overall,
+            'star_rating': stars,
+            'feedback': cleanFeedback,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', existing['id'].toString())
+          .select()
+          .single();
+      return MorningRow.from(updated);
     }
 
     final inserted = await _client

@@ -19,6 +19,7 @@ class PushNotificationTap {
     this.scheduledDate,
     this.sessionId,
     this.assignmentId,
+    this.ratingId,
   });
 
   factory PushNotificationTap.fromData(Map<String, dynamic> data) =>
@@ -30,6 +31,7 @@ class PushNotificationTap {
         scheduledDate: _nonEmpty(data['scheduled_date']),
         sessionId: _nonEmpty(data['session_id']),
         assignmentId: _nonEmpty(data['assignment_id']),
+        ratingId: _nonEmpty(data['rating_id']),
       );
 
   final String? route;
@@ -39,6 +41,7 @@ class PushNotificationTap {
   final String? scheduledDate;
   final String? sessionId;
   final String? assignmentId;
+  final String? ratingId;
 
   static String? _nonEmpty(Object? value) {
     final text = value?.toString().trim();

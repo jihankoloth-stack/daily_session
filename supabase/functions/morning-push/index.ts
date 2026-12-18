@@ -17,6 +17,7 @@ interface NotificationMeta {
   scheduled_date: string | null;
   session_id: string | null;
   assignment_id: string | null;
+  rating_id: string | null;
 }
 
 interface ServiceAccount {
@@ -222,7 +223,7 @@ Deno.serve(async (req) => {
   const notifIds = [...new Set(rows.map((r) => r.notification_id))];
   const { data: metaRows } = await admin
     .from('morning_notifications')
-    .select('id, kind, activity, scheduled_date, session_id, assignment_id')
+    .select('id, kind, activity, scheduled_date, session_id, assignment_id, rating_id')
     .in('id', notifIds);
 
   const metaById = new Map<string, NotificationMeta>();
@@ -251,6 +252,7 @@ Deno.serve(async (req) => {
           activity: meta?.activity ?? '',
           session_id: meta?.session_id ?? '',
           assignment_id: meta?.assignment_id ?? '',
+          rating_id: meta?.rating_id ?? '',
         };
 
         const response = await fetch(fcmEndpoint, {
@@ -343,6 +345,7 @@ Deno.serve(async (req) => {
               kind: meta?.kind ?? 'assignment',
               scheduled_date: meta?.scheduled_date ?? '',
               activity: meta?.activity ?? '',
+              rating_id: meta?.rating_id ?? '',
             },
           }),
         });

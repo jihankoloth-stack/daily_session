@@ -338,7 +338,10 @@ class _StudentRatingsTabState extends State<StudentRatingsTab> {
     RateableInternSlot slot, {
     StudentPerformanceRating? editRating,
   }) async {
-    final targetRating = editRating ?? slot.ownRating;
+    final targetRating =
+        editRating ?? slot.ownRating ?? slot.otherRoleRatings.firstOrNull;
+    final isReadOnlyOther =
+        targetRating != null && targetRating.evaluatorId != widget.userId;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => StudentPerformanceEvaluationScreen(
@@ -353,7 +356,8 @@ class _StudentRatingsTabState extends State<StudentRatingsTab> {
           activityLabel: slot.activityLabel,
           assignmentDate: slot.dateKey,
           existingRating: targetRating,
-          otherEvaluations: slot.otherRoleRatings,
+          otherEvaluations: isReadOnlyOther ? const [] : slot.otherRoleRatings,
+          readOnly: isReadOnlyOther,
           onSubmit: widget.onSaveRating,
           onOpenHistory: () => _openHistory(
             studentId: slot.studentId,
@@ -439,7 +443,9 @@ class _StudentRatingsTabState extends State<StudentRatingsTab> {
           slot.activityLabel.toLowerCase().contains(query);
     }).toList();
 
-    final completedCount = allSlots.where((s) => s.ownRating != null).length;
+    final completedCount = allSlots
+        .where((s) => s.ownRating != null || s.otherRoleRatings.isNotEmpty)
+        .length;
     final allHistory = _allRatings();
     final filteredHistory = query.isEmpty
         ? allHistory
@@ -617,7 +623,9 @@ class _StudentRatingsTabState extends State<StudentRatingsTab> {
           final groupRow = _rows('groups')
               .where((g) => g['id']?.toString() == rating.groupId)
               .firstOrNull;
-          final groupName = groupRow?['name']?.toString() ?? 'Group';
+          final groupName = rating.groupName?.trim().isNotEmpty == true
+              ? rating.groupName!
+              : (groupRow?['name']?.toString() ?? 'Group');
           final studentName = widget.resolveName(rating.studentId);
           return _RatingHistoryCard(
             rating: rating,
@@ -648,6 +656,7 @@ class _StudentRatingsTabState extends State<StudentRatingsTab> {
                     assignmentDate: rating.assignmentDate,
                     existingRating: rating,
                     otherEvaluations: const [],
+                    readOnly: rating.evaluatorId != widget.userId,
                     onSubmit: widget.onSaveRating,
                     onOpenHistory: () => _openHistory(
                       studentId: rating.studentId,
@@ -866,8 +875,18 @@ class _InternRatingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final own = slot.ownRating;
-    final completed = own != null;
+    final shared = slot.ownRating ?? slot.otherRoleRatings.firstOrNull;
+    final completed = shared != null;
+    final canEdit = slot.ownRating != null;
+    final evaluatorRoleLabel = shared?.evaluatorRole == 'admin'
+        ? 'Admin'
+        : 'Advisor';
+    final evaluatorName = shared?.evaluatorName?.trim();
+    final evaluatedByText = shared == null
+        ? null
+        : (evaluatorName != null && evaluatorName.isNotEmpty
+              ? 'Evaluated by $evaluatorRoleLabel · $evaluatorName'
+              : 'Evaluated by $evaluatorRoleLabel');
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -955,11 +974,16 @@ class _InternRatingCard extends StatelessWidget {
                       backgroundColor: AppTheme.errorBg,
                       textColor: AppTheme.errorRed,
                     ),
-                  for (final other in slot.otherRoleRatings)
+                  if (shared != null && evaluatedByText != null)
                     AdvisorBadgeChip(
-                      label:
-                          '${other.evaluatorRole == 'admin' ? 'Admin' : 'Advisor'}: ${StudentPerformanceRating.formatNumeric(other.starRating)}/5',
+                      label: evaluatedByText,
                       icon: Icons.verified_user_outlined,
+                      backgroundColor: shared.evaluatorRole == 'admin'
+                          ? const Color(0xFFE0E7FF)
+                          : AppTheme.completedGreenBg,
+                      textColor: shared.evaluatorRole == 'admin'
+                          ? const Color(0xFF192653)
+                          : AppTheme.completedGreenText,
                     ),
                 ],
               ),
@@ -973,13 +997,13 @@ class _InternRatingCard extends StatelessWidget {
                         ? Row(
                             children: [
                               FiveStarRatingDisplay(
-                                starRating: own.starRating,
+                                starRating: shared.starRating,
                                 size: 18,
                               ),
                               const SizedBox(width: 8),
                               Flexible(
                                 child: Text(
-                                  '${StudentPerformanceRating.formatNumeric(own.overallScore)}/10 (${StudentPerformanceRating.formatNumeric(own.starRating)}/5)',
+                                  '${StudentPerformanceRating.formatNumeric(shared.overallScore)}/10 (${StudentPerformanceRating.formatNumeric(shared.starRating)}/5)',
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 13,
@@ -1013,10 +1037,18 @@ class _InternRatingCard extends StatelessWidget {
                           : const Color(0xFF192653),
                     ),
                     icon: Icon(
-                      completed ? Icons.edit_outlined : Icons.star_rate_rounded,
+                      completed
+                          ? (canEdit
+                                ? Icons.edit_outlined
+                                : Icons.visibility_outlined)
+                          : Icons.star_rate_rounded,
                       size: 18,
                     ),
-                    label: Text(completed ? 'Edit Rating' : 'Rate'),
+                    label: Text(
+                      completed
+                          ? (canEdit ? 'Edit Rating' : 'View Rating')
+                          : 'Rate',
+                    ),
                   ),
                 ],
               ),
@@ -1046,6 +1078,7 @@ class StudentPerformanceEvaluationScreen extends StatefulWidget {
     required this.onSubmit,
     this.existingRating,
     this.otherEvaluations = const [],
+    this.readOnly = false,
     this.onOpenHistory,
   });
 
@@ -1061,6 +1094,7 @@ class StudentPerformanceEvaluationScreen extends StatefulWidget {
   final String assignmentDate;
   final StudentPerformanceRating? existingRating;
   final List<StudentPerformanceRating> otherEvaluations;
+  final bool readOnly;
   final SavePerformanceRatingCallback onSubmit;
   final VoidCallback? onOpenHistory;
 
@@ -1081,7 +1115,8 @@ class _StudentPerformanceEvaluationScreenState
   bool _saving = false;
   bool _showValidation = false;
 
-  bool get _isEditing => widget.existingRating != null;
+  bool get _isEditing => widget.existingRating != null && !widget.readOnly;
+  bool get _isReadOnly => widget.readOnly;
 
   @override
   void initState() {
@@ -1177,7 +1212,11 @@ class _StudentPerformanceEvaluationScreenState
     return Scaffold(
       backgroundColor: const Color(0xFFEFF6FF),
       appBar: AppBar(
-        title: Text(_isEditing ? 'Edit Evaluation' : 'Evaluate Student'),
+        title: Text(
+          _isReadOnly
+              ? 'Submitted Evaluation'
+              : (_isEditing ? 'Edit Evaluation' : 'Evaluate Student'),
+        ),
         actions: [
           if (widget.onOpenHistory != null)
             IconButton(
@@ -1197,6 +1236,10 @@ class _StudentPerformanceEvaluationScreenState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildHeaderCard(formattedDate),
+                  if (_isReadOnly && widget.existingRating != null) ...[
+                    const SizedBox(height: 10),
+                    _buildSharedLockBanner(widget.existingRating!),
+                  ],
                   if (widget.otherEvaluations.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     _buildOtherRoleCard(),
@@ -1210,34 +1253,38 @@ class _StudentPerformanceEvaluationScreenState
                   _buildSummaryCard(overall, stars),
                   const SizedBox(height: 12),
                   _buildFeedbackCard(),
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    height: 52,
-                    child: FilledButton.icon(
-                      onPressed: _saving ? null : _submit,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF192653),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                  if (!_isReadOnly) ...[
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      height: 52,
+                      child: FilledButton.icon(
+                        onPressed: _saving ? null : _submit,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF192653),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        icon: _saving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.check_circle_outline_rounded),
+                        label: Text(
+                          _saving
+                              ? 'Saving Evaluation...'
+                              : (_isEditing
+                                    ? 'Update Rating'
+                                    : 'Submit Rating'),
                         ),
                       ),
-                      icon: _saving
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.check_circle_outline_rounded),
-                      label: Text(
-                        _saving
-                            ? 'Saving Evaluation...'
-                            : (_isEditing ? 'Update Rating' : 'Submit Rating'),
-                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -1280,7 +1327,9 @@ class _StudentPerformanceEvaluationScreenState
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    _isEditing ? 'Editing Your Rating' : 'New Rating',
+                    _isReadOnly
+                        ? 'Already Evaluated'
+                        : (_isEditing ? 'Editing Your Rating' : 'New Rating'),
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 12,
@@ -1308,6 +1357,38 @@ class _StudentPerformanceEvaluationScreenState
                   label: formattedDate,
                 ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSharedLockBanner(StudentPerformanceRating existing) {
+    final roleLabel = existing.evaluatorRole == 'admin' ? 'Admin' : 'Advisor';
+    final name = existing.evaluatorName?.trim();
+    final who = name != null && name.isNotEmpty ? '$name ($roleLabel)' : roleLabel;
+    return Card(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFF1D4ED8), width: 1),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            const Icon(Icons.verified_user_outlined, color: Color(0xFF1D4ED8)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Evaluated by $who. Only one shared evaluation is recorded per session assignment.',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF192653),
+                ),
+              ),
             ),
           ],
         ),
@@ -1454,7 +1535,7 @@ class _StudentPerformanceEvaluationScreenState
                     fontWeight: FontWeight.w700,
                     color: isSelected ? Colors.white : const Color(0xFF192653),
                   ),
-                  onSelected: _saving
+                  onSelected: (_saving || _isReadOnly)
                       ? null
                       : (_) {
                           setState(() {
@@ -1557,13 +1638,15 @@ class _StudentPerformanceEvaluationScreenState
             const SizedBox(height: 8),
             TextField(
               controller: _feedbackController,
-              enabled: !_saving,
+              enabled: !_saving && !_isReadOnly,
+              readOnly: _isReadOnly,
               minLines: 3,
               maxLines: 5,
               maxLength: 2000,
-              decoration: const InputDecoration(
-                hintText:
-                    'e.g. Good confidence. Keep improving eye contact and voice modulation.',
+              decoration: InputDecoration(
+                hintText: _isReadOnly
+                    ? 'No written remarks added.'
+                    : 'e.g. Good confidence. Keep improving eye contact and voice modulation.',
               ),
             ),
           ],
@@ -1762,7 +1845,9 @@ class _StudentRatingHistoryScreenState
                 }
 
                 final rating = ratings[index - 1];
-                final groupName = widget.groupNameById(rating.groupId);
+                final groupName = rating.groupName?.trim().isNotEmpty == true
+                    ? rating.groupName!
+                    : widget.groupNameById(rating.groupId);
                 final parsed = DateTime.tryParse(rating.assignmentDate);
                 final formattedDate = parsed == null
                     ? rating.assignmentDate
@@ -1950,6 +2035,740 @@ class _RatingHistoryCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Read-only performance card displayed on the Intern/User Home Dashboard
+/// and inside the User Rating History list. Never exposes edit/delete actions.
+class UserPerformanceCard extends StatelessWidget {
+  const UserPerformanceCard({
+    super.key,
+    required this.rating,
+    required this.studentName,
+    this.studentPhotoUrl,
+    required this.groupName,
+    required this.activityLabel,
+    required this.formattedDate,
+    this.isLatest = false,
+    this.onTap,
+    this.onOpenHistory,
+  });
+
+  final StudentPerformanceRating rating;
+  final String studentName;
+  final String? studentPhotoUrl;
+  final String groupName;
+  final String activityLabel;
+  final String formattedDate;
+  final bool isLatest;
+  final VoidCallback? onTap;
+  final VoidCallback? onOpenHistory;
+
+  @override
+  Widget build(BuildContext context) {
+    final isAdminEval = rating.evaluatorRole == 'admin';
+    final evaluatorRoleLabel = isAdminEval ? 'Admin' : 'Advisor';
+    final evaluatorText = rating.evaluatorName?.trim().isNotEmpty == true
+        ? 'Evaluated by ${rating.evaluatorName!} ($evaluatorRoleLabel)'
+        : 'Evaluated by $evaluatorRoleLabel';
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: isLatest ? const Color(0xFF1D4ED8) : AppTheme.outline,
+          width: isLatest ? 1.4 : 1,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  StoredAvatar(
+                    radius: 24,
+                    photoPath: studentPhotoUrl,
+                    backgroundColor: const Color(0xFFEFF6FF),
+                    child: const Icon(
+                      Icons.person_outline,
+                      color: Color(0xFF192653),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                studentName,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF192653),
+                                ),
+                              ),
+                            ),
+                            if (isLatest)
+                              const AdvisorBadgeChip(
+                                label: 'Latest',
+                                backgroundColor: Color(0xFF192653),
+                                textColor: Colors.white,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '$groupName · $activityLabel',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF1D4ED8),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          formattedDate,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.mutedText,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF192653),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Overall Score',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.78),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${StudentPerformanceRating.formatNumeric(rating.overallScore)}/10',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        FiveStarRatingDisplay(
+                          starRating: rating.starRating,
+                          size: 20,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${StudentPerformanceRating.formatNumeric(rating.starRating)}/5 Stars',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.9),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final items = [
+                    ('Body Language', rating.bodyLanguageScore),
+                    ('Performance', rating.performanceScore),
+                    ('Confidence', rating.confidenceScore),
+                    ('Voice Modulation', rating.voiceModulationScore),
+                  ];
+                  final twoCols = constraints.maxWidth >= 280;
+                  final tileWidth = twoCols
+                      ? (constraints.maxWidth - 8) / 2
+                      : constraints.maxWidth;
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final item in items)
+                        SizedBox(
+                          width: tileWidth,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEFF6FF),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    item.$1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF192653),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '${item.$2}/10',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF1D4ED8),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+              if ((rating.feedback ?? '').trim().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppTheme.outline),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Evaluator Feedback',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF1D4ED8),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        rating.feedback!,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF192653),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.verified_user_outlined,
+                    size: 14,
+                    color: AppTheme.mutedText,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      evaluatorText,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.mutedText,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (onOpenHistory != null)
+                    TextButton(
+                      onPressed: onOpenHistory,
+                      child: const Text('History'),
+                    ),
+                  if (onTap != null)
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: Color(0xFF192653),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Complete read-only performance evaluation detail screen for Normal Users.
+class UserPerformanceDetailScreen extends StatelessWidget {
+  const UserPerformanceDetailScreen({
+    super.key,
+    required this.rating,
+    required this.studentName,
+    this.studentPhotoUrl,
+    required this.groupName,
+    required this.activityLabel,
+    required this.formattedDate,
+  });
+
+  final StudentPerformanceRating rating;
+  final String studentName;
+  final String? studentPhotoUrl;
+  final String groupName;
+  final String activityLabel;
+  final String formattedDate;
+
+  int _scoreFor(String key) {
+    switch (key) {
+      case 'body_language':
+        return rating.bodyLanguageScore;
+      case 'performance':
+        return rating.performanceScore;
+      case 'confidence':
+        return rating.confidenceScore;
+      case 'voice_modulation':
+        return rating.voiceModulationScore;
+      default:
+        return 0;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAdminEval = rating.evaluatorRole == 'admin';
+    final roleLabel = isAdminEval ? 'Admin' : 'Advisor';
+    final evaluatorText = rating.evaluatorName?.trim().isNotEmpty == true
+        ? '${rating.evaluatorName!} ($roleLabel)'
+        : roleLabel;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFEFF6FF),
+      appBar: AppBar(title: const Text('Performance Details')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Card(
+                    color: const Color(0xFF192653),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              StoredAvatar(
+                                radius: 26,
+                                photoPath: studentPhotoUrl,
+                                backgroundColor: Colors.white.withValues(
+                                  alpha: 0.16,
+                                ),
+                                child: const Icon(
+                                  Icons.person_outline,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      studentName,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 19,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Evaluated by $evaluatorText',
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.82,
+                                        ),
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              _HeaderPill(
+                                icon: Icons.groups_outlined,
+                                label: groupName,
+                              ),
+                              _HeaderPill(
+                                icon: Icons.mic_none_rounded,
+                                label: activityLabel,
+                              ),
+                              _HeaderPill(
+                                icon: Icons.calendar_today_outlined,
+                                label: formattedDate,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Row(
+                              children: [
+                                Text(
+                                  '${StudentPerformanceRating.formatNumeric(rating.overallScore)}/10',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                const Spacer(),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    FiveStarRatingDisplay(
+                                      starRating: rating.starRating,
+                                      size: 22,
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '${StudentPerformanceRating.formatNumeric(rating.starRating)}/5 Stars',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final criterion in RatingCriterionInfo.criteria) ...[
+                    Builder(
+                      builder: (context) {
+                        final score = _scoreFor(criterion.key);
+                        return Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 36,
+                                      height: 36,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFEFF6FF),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Icon(
+                                        criterion.icon,
+                                        size: 20,
+                                        color: const Color(0xFF1D4ED8),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            criterion.title,
+                                            style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF192653),
+                                            ),
+                                          ),
+                                          Text(
+                                            criterion.description,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: AppTheme.mutedText,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '$score/10',
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFF1D4ED8),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: LinearProgressIndicator(
+                                    value: (score / 10).clamp(0.0, 1.0),
+                                    minHeight: 7,
+                                    backgroundColor: const Color(0xFFEFF6FF),
+                                    valueColor:
+                                        const AlwaysStoppedAnimation<Color>(
+                                          Color(0xFF1D4ED8),
+                                        ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Feedback & Remarks',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF192653),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            (rating.feedback ?? '').trim().isNotEmpty
+                                ? rating.feedback!
+                                : 'No written remarks provided.',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: (rating.feedback ?? '').trim().isNotEmpty
+                                  ? const Color(0xFF192653)
+                                  : AppTheme.mutedText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Read-only chronological Rating History screen for a Normal User.
+class UserRatingHistoryScreen extends StatelessWidget {
+  const UserRatingHistoryScreen({
+    super.key,
+    required this.studentName,
+    this.studentPhotoUrl,
+    required this.ratings,
+    required this.groupNameFor,
+    required this.formatDate,
+    this.onRefresh,
+  });
+
+  final String studentName;
+  final String? studentPhotoUrl;
+  final List<StudentPerformanceRating> ratings;
+  final String Function(StudentPerformanceRating rating) groupNameFor;
+  final String Function(Object? dateValue) formatDate;
+  final Future<void> Function()? onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final avgOverall = ratings.isEmpty
+        ? 0.0
+        : ratings.map((r) => r.overallScore).reduce((a, b) => a + b) /
+              ratings.length;
+    final avgStars = StudentPerformanceRating.computeStarRating(avgOverall);
+
+    final listView = ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      itemCount: ratings.isEmpty ? 2 : ratings.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Card(
+            color: const Color(0xFF192653),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Row(
+                children: [
+                  StoredAvatar(
+                    radius: 24,
+                    photoPath: studentPhotoUrl,
+                    backgroundColor: Colors.white.withValues(alpha: 0.16),
+                    child: const Icon(
+                      Icons.person_outline,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          studentName,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${ratings.length} ${ratings.length == 1 ? 'evaluation' : 'evaluations'} recorded',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.8),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (ratings.isNotEmpty)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          '${StudentPerformanceRating.formatNumeric(avgOverall)}/10',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        FiveStarRatingDisplay(starRating: avgStars, size: 16),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        if (ratings.isEmpty) {
+          return const Card(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'No performance evaluations have been recorded for you yet.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          );
+        }
+
+        final rating = ratings[index - 1];
+        final groupName = groupNameFor(rating);
+        final activityLabel = MorningActivityCatalog.labelFor(
+          rating.activity,
+          fallback: rating.activity,
+        );
+        final formattedDate = formatDate(rating.assignmentDate);
+        return UserPerformanceCard(
+          rating: rating,
+          studentName: studentName,
+          studentPhotoUrl: studentPhotoUrl,
+          groupName: groupName,
+          activityLabel: activityLabel,
+          formattedDate: formattedDate,
+          isLatest: index == 1,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => UserPerformanceDetailScreen(
+                rating: rating,
+                studentName: studentName,
+                studentPhotoUrl: studentPhotoUrl,
+                groupName: groupName,
+                activityLabel: activityLabel,
+                formattedDate: formattedDate,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFEFF6FF),
+      appBar: AppBar(title: const Text('Rating History')),
+      body: onRefresh == null
+          ? listView
+          : RefreshIndicator(onRefresh: onRefresh!, child: listView),
     );
   }
 }

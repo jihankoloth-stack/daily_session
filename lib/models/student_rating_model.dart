@@ -52,6 +52,7 @@ class StudentPerformanceRating {
     required this.id,
     required this.studentId,
     required this.groupId,
+    this.groupName,
     this.assignmentId,
     required this.activity,
     required this.assignmentDate,
@@ -72,6 +73,7 @@ class StudentPerformanceRating {
   final String id;
   final String studentId;
   final String groupId;
+  final String? groupName;
   final String? assignmentId;
   final String activity;
   final String assignmentDate;
@@ -141,6 +143,7 @@ class StudentPerformanceRating {
       id: row['id']?.toString() ?? '',
       studentId: row['student_id']?.toString() ?? '',
       groupId: row['group_id']?.toString() ?? '',
+      groupName: row['group_name']?.toString(),
       assignmentId: row['assignment_id']?.toString(),
       activity: row['activity']?.toString() ?? '',
       assignmentDate: dateOnly,
