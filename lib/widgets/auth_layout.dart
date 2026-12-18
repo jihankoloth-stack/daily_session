@@ -8,7 +8,8 @@ import 'package:mini_project/widgets/app_logo.dart';
 /// Breakpoints (via [LayoutBuilder]):
 /// - `>= 900`: Two-pane desktop row (left navy brand flex 5, right card flex 4)
 /// - `600..899`: Narrower two-pane tablet row (brand flex 3, card flex 4)
-/// - `< 600`: Single column with compact navy header and full-width light card
+/// - `< 600`: Single scrollable column with centered compact navy header and
+///   responsive full-width form card below
 class AuthLayout extends StatelessWidget {
   const AuthLayout({
     super.key,
@@ -35,48 +36,42 @@ class AuthLayout extends StatelessWidget {
     return Scaffold(
       backgroundColor: AuthConstants.pageBackground,
       resizeToAvoidBottomInset: true,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            if (width >= AuthConstants.desktopBreakpoint) {
-              return _TwoPaneAuthShell(
-                width: width,
-                brandFlex: 5,
-                formFlex: 4,
-                outerPadding: 22,
-                paneGap: 22,
-                panelRadius: 26,
-                cardPadding: const EdgeInsets.symmetric(
-                  horizontal: 30,
-                  vertical: 28,
-                ),
-                child: child,
-              );
-            }
-            if (width >= AuthConstants.tabletBreakpoint) {
-              return _TwoPaneAuthShell(
-                width: width,
-                brandFlex: 3,
-                formFlex: 4,
-                outerPadding: 18,
-                paneGap: 18,
-                panelRadius: 24,
-                cardPadding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 24,
-                ),
-                child: child,
-              );
-            }
-            return _MobileAuthShell(
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          if (width >= AuthConstants.desktopBreakpoint) {
+            return _TwoPaneAuthShell(
               width: width,
               isSignup: isSignup,
-              onBackPressed: onBackPressed,
+              brandFlex: 5,
+              formFlex: 4,
+              outerPadding: 24,
+              paneGap: 24,
+              panelRadius: 26,
+              cardPadding: const EdgeInsets.fromLTRB(28, 28, 28, 22),
               child: child,
             );
-          },
-        ),
+          }
+          if (width >= AuthConstants.tabletBreakpoint) {
+            return _TwoPaneAuthShell(
+              width: width,
+              isSignup: isSignup,
+              brandFlex: 3,
+              formFlex: 4,
+              outerPadding: 18,
+              paneGap: 18,
+              panelRadius: 24,
+              cardPadding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+              child: child,
+            );
+          }
+          return _MobileAuthShell(
+            width: width,
+            isSignup: isSignup,
+            onBackPressed: onBackPressed,
+            child: child,
+          );
+        },
       ),
     );
   }
@@ -85,6 +80,7 @@ class AuthLayout extends StatelessWidget {
 class _TwoPaneAuthShell extends StatelessWidget {
   const _TwoPaneAuthShell({
     required this.width,
+    required this.isSignup,
     required this.brandFlex,
     required this.formFlex,
     required this.outerPadding,
@@ -95,6 +91,7 @@ class _TwoPaneAuthShell extends StatelessWidget {
   });
 
   final double width;
+  final bool isSignup;
   final int brandFlex;
   final int formFlex;
   final double outerPadding;
@@ -105,84 +102,81 @@ class _TwoPaneAuthShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final brandTitleSize = AuthLayout.scaledFont(width, min: 22, max: 32);
+    final brandTitleSize = AuthLayout.scaledFont(width, min: 24, max: 32);
 
-    return Padding(
-      padding: EdgeInsets.all(outerPadding),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            flex: brandFlex,
-            child: _BrandPanel(
-              borderRadius: BorderRadius.circular(panelRadius),
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 28,
-                    vertical: 32,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const _HeroBrandLogoTile(
-                        tileSize: 84,
-                        logoSize: 58,
-                        borderRadius: 22,
-                      ),
-                      const SizedBox(height: 22),
-                      Text(
-                        AppConstants.appName,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: brandTitleSize,
-                          letterSpacing: -0.6,
-                          height: 1.15,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(width: paneGap),
-          Expanded(
-            flex: formFlex,
-            child: Center(
-              child: SingleChildScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: AuthConstants.cardMaxWidth,
-                  ),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: AuthConstants.cardWhite,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: AuthConstants.cardBorder),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AuthConstants.brandNavy.withValues(
-                            alpha: 0.06,
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.all(outerPadding),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: brandFlex,
+              child: _BrandPanel(
+                borderRadius: BorderRadius.circular(panelRadius),
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 32,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const AuthLogo(tile: 84, logo: 58),
+                        const SizedBox(height: 24),
+                        Text(
+                          AppConstants.appName,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: brandTitleSize,
+                            letterSpacing: -0.4,
+                            height: 1.15,
                           ),
-                          blurRadius: 28,
-                          offset: const Offset(0, 12),
                         ),
                       ],
                     ),
-                    padding: cardPadding,
-                    child: child,
                   ),
                 ),
               ),
             ),
-          ),
-        ],
+            SizedBox(width: paneGap),
+            Expanded(
+              flex: formFlex,
+              child: LayoutBuilder(
+                builder: (context, paneConstraints) => SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: (paneConstraints.maxHeight - 16).clamp(
+                        0.0,
+                        double.infinity,
+                      ),
+                    ),
+                    child: Align(
+                      alignment:
+                          isSignup ? Alignment.topCenter : Alignment.center,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: AuthConstants.cardMaxWidth,
+                        ),
+                        child: _FormCard(
+                          bordered: true,
+                          padding: cardPadding,
+                          child: child,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -203,7 +197,8 @@ class _MobileAuthShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final titleSize = AuthLayout.scaledFont(width, min: 19, max: 22);
+    final topInset = MediaQuery.paddingOf(context).top;
+    final titleSize = AuthLayout.scaledFont(width, min: 19, max: 21);
     final canPop = Navigator.canPop(context);
 
     return SingleChildScrollView(
@@ -216,38 +211,35 @@ class _MobileAuthShell extends StatelessWidget {
               bottom: Radius.circular(28),
             ),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 22),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  if (isSignup && (canPop || onBackPressed != null))
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      child: SizedBox(
-                        width: AuthConstants.minTouchTarget,
-                        height: AuthConstants.minTouchTarget,
-                        child: IconButton(
-                          onPressed:
-                              onBackPressed ?? () => Navigator.pop(context),
-                          icon: const Icon(
-                            Icons.arrow_back_rounded,
-                            color: Colors.white,
+              padding: EdgeInsets.fromLTRB(16, topInset + 18, 16, 22),
+              child: SizedBox(
+                width: double.infinity,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (isSignup && (canPop || onBackPressed != null))
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        child: SizedBox(
+                          width: AuthConstants.minTouchTarget,
+                          height: AuthConstants.minTouchTarget,
+                          child: IconButton(
+                            onPressed:
+                                onBackPressed ?? () => Navigator.pop(context),
+                            icon: const Icon(
+                              Icons.arrow_back_rounded,
+                              color: Colors.white,
+                            ),
+                            tooltip: 'Back to Login',
                           ),
-                          tooltip: 'Back to Login',
                         ),
                       ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 40),
-                    child: Column(
+                    Column(
                       mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        const _HeroBrandLogoTile(
-                          tileSize: 56,
-                          logoSize: 36,
-                          borderRadius: 16,
-                        ),
+                        const AuthLogo(tile: 56, logo: 36),
                         const SizedBox(height: 12),
                         Text(
                           AppConstants.appName,
@@ -256,34 +248,26 @@ class _MobileAuthShell extends StatelessWidget {
                             color: Colors.white,
                             fontWeight: FontWeight.w800,
                             fontSize: titleSize,
-                            letterSpacing: -0.4,
+                            letterSpacing: -0.3,
                             height: 1.15,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-            child: Container(
-              decoration: BoxDecoration(
-                color: AuthConstants.cardWhite,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: AuthConstants.cardBorder),
-                boxShadow: [
-                  BoxShadow(
-                    color: AuthConstants.brandNavy.withValues(alpha: 0.05),
-                    blurRadius: 18,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+              child: _FormCard(
+                bordered: true,
+                padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
+                child: child,
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
-              child: child,
             ),
           ),
         ],
@@ -338,37 +322,35 @@ class _BrandPanel extends StatelessWidget {
   }
 }
 
-class _HeroBrandLogoTile extends StatelessWidget {
-  const _HeroBrandLogoTile({
-    required this.tileSize,
-    required this.logoSize,
-    required this.borderRadius,
+class _FormCard extends StatelessWidget {
+  const _FormCard({
+    required this.child,
+    required this.bordered,
+    required this.padding,
   });
 
-  final double tileSize;
-  final double logoSize;
-  final double borderRadius;
+  final Widget child;
+  final bool bordered;
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
-    return Hero(
-      tag: AuthConstants.logoHeroTag,
-      child: Container(
-        width: tileSize,
-        height: tileSize,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(borderRadius),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.18),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Center(child: AppLogo(size: logoSize)),
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: AuthConstants.cardWhite,
+        borderRadius: BorderRadius.circular(26),
+        border: bordered ? Border.all(color: AuthConstants.cardBorder) : null,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x141B2559),
+            blurRadius: 30,
+            offset: Offset(0, 10),
+          ),
+        ],
       ),
+      child: child,
     );
   }
 }
@@ -390,12 +372,12 @@ class AuthStaggerItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.of(context).disableAnimations) {
+    if (MediaQuery.disableAnimationsOf(context)) {
       return child;
     }
 
     final totalMs = controller.duration?.inMilliseconds ?? 800;
-    final start = ((index * 80) / totalMs).clamp(0.0, 0.72);
+    final start = ((index * 70) / totalMs).clamp(0.0, 0.72);
     final end = (start + 0.38).clamp(start + 0.08, 1.0);
     final animation = CurvedAnimation(
       parent: controller,

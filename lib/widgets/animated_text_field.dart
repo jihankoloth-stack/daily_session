@@ -5,8 +5,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:mini_project/core/constants/auth_constants.dart';
 
-/// Material 3 form field with focus glow, icon animation, live valid check,
-/// password visibility rotation/scale toggle, and horizontal error shake.
+/// Material 3 form field with unclipped notched floating label, 2px focus lift
+/// + soft glow, icon scale/color animation, live valid check badge, password
+/// rotation/scale eye toggle, and horizontal error shake.
 class AnimatedTextField extends StatefulWidget {
   const AnimatedTextField({
     super.key,
@@ -60,7 +61,7 @@ class _AnimatedTextFieldState extends State<AnimatedTextField>
     super.initState();
     _shakeController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 380),
+      duration: const Duration(milliseconds: 450),
     );
     _focusNode.addListener(_onFocusChanged);
     widget.controller.addListener(_onTextChanged);
@@ -98,7 +99,9 @@ class _AnimatedTextFieldState extends State<AnimatedTextField>
   }
 
   void _syncValidState() {
-    final validNow = widget.liveValidator?.call(widget.controller.text) ?? false;
+    final text = widget.controller.text;
+    final validNow =
+        text.isNotEmpty && (widget.liveValidator?.call(text) ?? false);
     final clearError = _hasError && validNow;
     if (validNow != _isValid || clearError) {
       if (mounted) {
@@ -116,7 +119,7 @@ class _AnimatedTextFieldState extends State<AnimatedTextField>
       if (_hasError != hasError) {
         setState(() => _hasError = hasError);
       }
-      if (hasError && !MediaQuery.of(context).disableAnimations) {
+      if (hasError && !MediaQuery.disableAnimationsOf(context)) {
         _shakeController.forward(from: 0);
       }
     }
@@ -130,9 +133,9 @@ class _AnimatedTextFieldState extends State<AnimatedTextField>
 
   @override
   Widget build(BuildContext context) {
-    final disableAnimations = MediaQuery.of(context).disableAnimations;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final showFocusGlow = _focused && !_hasError && widget.enabled;
-    final iconColor = _hasError
+    final accentColor = _hasError
         ? AuthConstants.errorRed
         : (_focused ? AuthConstants.primaryBlue : AuthConstants.mutedText);
 
@@ -142,180 +145,218 @@ class _AnimatedTextFieldState extends State<AnimatedTextField>
         final t = _shakeController.value;
         final dx = disableAnimations
             ? 0.0
-            : math.sin(t * math.pi * 6) * 8 * (1 - t);
+            : math.sin(t * math.pi * 4) * 8 * (1 - t);
         return Transform.translate(offset: Offset(dx, 0), child: child);
       },
-      child: Stack(
-        children: [
-          // Soft focus glow aligned to the input box height when there is no error text.
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: 54,
-            child: IgnorePointer(
-              child: AnimatedContainer(
-                duration: disableAnimations
-                    ? Duration.zero
-                    : const Duration(milliseconds: 200),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: showFocusGlow
-                      ? [
-                          BoxShadow(
-                            color: AuthConstants.primaryBlue.withValues(
-                              alpha: 0.14,
+      child: AnimatedContainer(
+        duration: disableAnimations
+            ? Duration.zero
+            : const Duration(milliseconds: 240),
+        curve: Curves.easeOut,
+        transform: Matrix4.translationValues(
+          0,
+          (_focused && !disableAnimations) ? -2 : 0,
+          0,
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // Soft focus glow aligned to the 58px input box when there is no error text.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 58,
+              child: IgnorePointer(
+                child: AnimatedContainer(
+                  duration: disableAnimations
+                      ? Duration.zero
+                      : const Duration(milliseconds: 240),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: showFocusGlow
+                        ? const [
+                            BoxShadow(
+                              color: Color(0x261D4ED8),
+                              blurRadius: 16,
+                              spreadRadius: 2,
+                              offset: Offset(0, 6),
                             ),
-                            blurRadius: 12,
-                            spreadRadius: 1,
-                          ),
-                        ]
-                      : const [],
+                          ]
+                        : const [],
+                  ),
                 ),
               ),
             ),
-          ),
-          TextFormField(
-            focusNode: _focusNode,
-            controller: widget.controller,
-            enabled: widget.enabled,
-            obscureText: widget.obscureText,
-            keyboardType: widget.keyboardType,
-            textInputAction: widget.textInputAction,
-            textCapitalization: widget.textCapitalization,
-            onFieldSubmitted: widget.onFieldSubmitted,
-            onChanged: widget.onChanged,
-            validator: (value) {
-              final result = widget.validator?.call(value);
-              _updateErrorState(result != null);
-              return result;
-            },
-            style: const TextStyle(
-              color: AuthConstants.darkText,
-              fontSize: 15,
-              fontWeight: FontWeight.w500,
-            ),
-            decoration: InputDecoration(
-              labelText: widget.labelText,
-              hintText: widget.hintText,
-              filled: true,
-              fillColor: AuthConstants.fieldFill,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 16,
-              ),
-              prefixIcon: AnimatedScale(
-                scale: (_focused && !disableAnimations) ? 1.12 : 1.0,
-                duration: disableAnimations
-                    ? Duration.zero
-                    : const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
-                child: Icon(widget.prefixIcon, color: iconColor),
-              ),
-              suffixIcon: _buildSuffix(disableAnimations),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AuthConstants.fieldBorder),
-              ),
-              disabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(
-                  color: AuthConstants.fieldBorder.withValues(alpha: 0.7),
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(
-                  color: AuthConstants.primaryBlue,
-                  width: 1.8,
-                ),
-              ),
-              errorBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(
-                  color: AuthConstants.errorRed,
-                  width: 1.4,
-                ),
-              ),
-              focusedErrorBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(
-                  color: AuthConstants.errorRed,
-                  width: 1.8,
-                ),
-              ),
-              errorStyle: const TextStyle(
-                color: AuthConstants.errorRed,
-                fontSize: 12,
+            TextFormField(
+              focusNode: _focusNode,
+              controller: widget.controller,
+              enabled: widget.enabled,
+              obscureText: widget.obscureText,
+              keyboardType: widget.keyboardType,
+              textInputAction: widget.textInputAction,
+              textCapitalization: widget.textCapitalization,
+              onFieldSubmitted: widget.onFieldSubmitted,
+              onChanged: widget.onChanged,
+              validator: (value) {
+                final result = widget.validator?.call(value);
+                _updateErrorState(result != null);
+                return result;
+              },
+              style: const TextStyle(
+                color: AuthConstants.darkText,
+                fontSize: 15,
                 fontWeight: FontWeight.w500,
               ),
+              decoration: InputDecoration(
+                labelText: widget.labelText,
+                hintText: widget.hintText,
+                floatingLabelBehavior: FloatingLabelBehavior.auto,
+                labelStyle: const TextStyle(
+                  color: AuthConstants.mutedText,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w500,
+                ),
+                floatingLabelStyle: TextStyle(
+                  color: accentColor,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+                filled: true,
+                fillColor: AuthConstants.cardWhite,
+                isDense: false,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 18,
+                ),
+                prefixIcon: AnimatedScale(
+                  scale: (_focused && !disableAnimations) ? 1.2 : 1.0,
+                  duration: disableAnimations
+                      ? Duration.zero
+                      : const Duration(milliseconds: 240),
+                  curve: Curves.easeOutBack,
+                  child: TweenAnimationBuilder<Color?>(
+                    tween: ColorTween(end: accentColor),
+                    duration: disableAnimations
+                        ? Duration.zero
+                        : const Duration(milliseconds: 240),
+                    builder: (context, color, _) =>
+                        Icon(widget.prefixIcon, color: color, size: 22),
+                  ),
+                ),
+                suffixIcon: _buildSuffix(disableAnimations),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(
+                    color: AuthConstants.cardBorder,
+                    width: 1.5,
+                  ),
+                ),
+                disabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide(
+                    color: AuthConstants.cardBorder.withValues(alpha: 0.7),
+                    width: 1.5,
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(
+                    color: AuthConstants.primaryBlue,
+                    width: 1.8,
+                  ),
+                ),
+                errorBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(
+                    color: AuthConstants.errorRed,
+                    width: 1.5,
+                  ),
+                ),
+                focusedErrorBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(
+                    color: AuthConstants.errorRed,
+                    width: 1.8,
+                  ),
+                ),
+                errorStyle: const TextStyle(
+                  color: AuthConstants.errorRed,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   Widget? _buildSuffix(bool disableAnimations) {
     final hasCheck = widget.liveValidator != null && _isValid;
-    if (!hasCheck && !widget.enablePasswordToggle) return null;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (widget.liveValidator != null)
-          AnimatedOpacity(
-            opacity: hasCheck ? 1 : 0,
+    if (widget.enablePasswordToggle) {
+      return SizedBox(
+        width: AuthConstants.minTouchTarget,
+        height: AuthConstants.minTouchTarget,
+        child: IconButton(
+          onPressed: widget.enabled
+              ? () {
+                  HapticFeedback.selectionClick();
+                  widget.onToggleObscure?.call();
+                }
+              : null,
+          tooltip: widget.obscureText ? 'Show password' : 'Hide password',
+          icon: AnimatedSwitcher(
             duration: disableAnimations
                 ? Duration.zero
-                : const Duration(milliseconds: 200),
-            child: AnimatedScale(
-              scale: hasCheck ? 1 : 0.2,
-              duration: disableAnimations
-                  ? Duration.zero
-                  : const Duration(milliseconds: 320),
-              curve: Curves.elasticOut,
-              child: const Padding(
-                padding: EdgeInsets.only(right: 6),
-                child: Icon(
-                  Icons.check_circle_rounded,
-                  color: AuthConstants.successGreen,
-                  size: 20,
-                ),
-              ),
+                : const Duration(milliseconds: 240),
+            transitionBuilder: (child, anim) => RotationTransition(
+              turns: Tween<double>(begin: 0.75, end: 1.0).animate(anim),
+              child: ScaleTransition(scale: anim, child: child),
+            ),
+            child: Icon(
+              widget.obscureText
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined,
+              key: ValueKey<bool>(widget.obscureText),
+              color: AuthConstants.mutedText,
             ),
           ),
-        if (widget.enablePasswordToggle)
-          SizedBox(
-            width: AuthConstants.minTouchTarget,
-            height: AuthConstants.minTouchTarget,
-            child: IconButton(
-              onPressed: widget.enabled
-                  ? () {
-                      HapticFeedback.selectionClick();
-                      widget.onToggleObscure?.call();
-                    }
-                  : null,
-              tooltip: widget.obscureText ? 'Show password' : 'Hide password',
-              icon: AnimatedSwitcher(
-                duration: disableAnimations
-                    ? Duration.zero
-                    : const Duration(milliseconds: 220),
-                transitionBuilder: (child, anim) => RotationTransition(
-                  turns: Tween<double>(begin: 0.75, end: 1.0).animate(anim),
-                  child: ScaleTransition(scale: anim, child: child),
-                ),
-                child: Icon(
-                  widget.obscureText
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  key: ValueKey<bool>(widget.obscureText),
-                  color: AuthConstants.mutedText,
-                ),
-              ),
+        ),
+      );
+    }
+
+    if (widget.liveValidator == null) return null;
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 12),
+      child: AnimatedOpacity(
+        opacity: hasCheck ? 1 : 0,
+        duration: disableAnimations
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        child: AnimatedScale(
+          scale: hasCheck ? 1 : 0,
+          duration: disableAnimations
+              ? Duration.zero
+              : const Duration(milliseconds: 450),
+          curve: Curves.elasticOut,
+          child: Container(
+            width: 22,
+            height: 22,
+            decoration: const BoxDecoration(
+              color: AuthConstants.successGreen,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.check_rounded,
+              color: Colors.white,
+              size: 15,
             ),
           ),
-      ],
+        ),
+      ),
     );
   }
 }

@@ -143,7 +143,7 @@ class AdvisorPickerField extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
             onTap: (!enabled || loadingAdvisors)
                 ? null
                 : () => _openPicker(context, field),
@@ -151,11 +151,25 @@ class AdvisorPickerField extends StatelessWidget {
               decoration: InputDecoration(
                 labelText: 'Select Your Advisor',
                 hintText: 'Choose an active advisor',
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+                labelStyle: const TextStyle(
+                  color: AuthConstants.mutedText,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w500,
+                ),
+                floatingLabelStyle: TextStyle(
+                  color: selectedAdvisor != null
+                      ? AuthConstants.primaryBlue
+                      : AuthConstants.mutedText,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
                 filled: true,
-                fillColor: AuthConstants.fieldFill,
+                fillColor: AuthConstants.cardWhite,
+                isDense: false,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 14,
-                  vertical: 16,
+                  vertical: 18,
                 ),
                 prefixIcon: Icon(
                   Icons.supervisor_account_outlined,
@@ -177,14 +191,18 @@ class AdvisorPickerField extends StatelessWidget {
                         color: AuthConstants.mutedText,
                       ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   borderSide: const BorderSide(
-                    color: AuthConstants.fieldBorder,
+                    color: AuthConstants.cardBorder,
+                    width: 1.5,
                   ),
                 ),
                 errorBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AuthConstants.errorRed),
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(
+                    color: AuthConstants.errorRed,
+                    width: 1.5,
+                  ),
                 ),
                 errorText: field.errorText,
                 errorStyle: const TextStyle(

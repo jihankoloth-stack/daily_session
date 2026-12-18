@@ -1,97 +1,169 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:mini_project/core/constants/auth_constants.dart';
 
-/// Displays `assets/images/logo.png` when bundled, or a crisp blue "B" + chevron
-/// fallback mark if the custom asset has not been added yet.
-class AppLogo extends StatefulWidget {
+/// Displays the app's primary logo asset (`assets/images/logo.png`).
+class AppLogo extends StatelessWidget {
   const AppLogo({super.key, this.size = 58, this.fit = BoxFit.contain});
 
   final double size;
   final BoxFit fit;
 
   @override
-  State<AppLogo> createState() => _AppLogoState();
-}
-
-class _AppLogoState extends State<AppLogo> {
-  static Future<bool>? _hasLogoAssetFuture;
-
-  static Future<bool> _checkLogoAsset() {
-    return _hasLogoAssetFuture ??= AssetManifest.loadFromAssetBundle(rootBundle)
-        .then((manifest) => manifest.listAssets().contains(AuthConstants.logoAsset))
-        .catchError((_) => false);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return FutureBuilder<bool>(
-      future: _checkLogoAsset(),
-      builder: (context, snapshot) {
-        if (snapshot.data == true) {
-          return Image.asset(
-            AuthConstants.logoAsset,
-            width: widget.size,
-            height: widget.size,
-            fit: widget.fit,
-          );
-        }
-        return SizedBox(
-          width: widget.size,
-          height: widget.size,
-          child: CustomPaint(painter: _BChevronLogoPainter()),
-        );
-      },
+    return Image.asset(
+      AuthConstants.logoAsset,
+      width: size,
+      height: size,
+      fit: fit,
     );
   }
 }
 
-class _BChevronLogoPainter extends CustomPainter {
+/// Animated white rounded tile displaying `assets/images/logo.png`.
+///
+/// - Springs in on mount (scale 0.3 -> 1, rotate -25deg -> 0, fade)
+/// - Gently floats and sends expanding white pulse rings (tap to replay)
+/// - Shares a [Hero] tag between Login and Create Account
+class AuthLogo extends StatefulWidget {
+  const AuthLogo({super.key, this.tile = 84, this.logo = 58});
+
+  final double tile;
+  final double logo;
+
   @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
+  State<AuthLogo> createState() => _AuthLogoState();
+}
 
-    final bPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [AuthConstants.primaryBlue, AuthConstants.brandNavy],
-      ).createShader(Rect.fromLTWH(0, 0, w, h))
-      ..style = PaintingStyle.fill;
+class _AuthLogoState extends State<AuthLogo> with TickerProviderStateMixin {
+  late final AnimationController _in = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+  // Bounded 2-cycle float + ring animation (~5.2s) so widget tests settle cleanly.
+  late final AnimationController _ambient = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 5200),
+  );
+  bool _init = false;
 
-    // Outer stylized "B" body silhouette
-    final body = Path()
-      ..moveTo(w * 0.14, h * 0.08)
-      ..lineTo(w * 0.56, h * 0.08)
-      ..cubicTo(w * 0.80, h * 0.08, w * 0.86, h * 0.28, w * 0.78, h * 0.41)
-      ..cubicTo(w * 0.74, h * 0.47, w * 0.69, h * 0.49, w * 0.69, h * 0.50)
-      ..cubicTo(w * 0.73, h * 0.52, w * 0.88, h * 0.58, w * 0.86, h * 0.74)
-      ..cubicTo(w * 0.84, h * 0.89, w * 0.72, h * 0.92, w * 0.54, h * 0.92)
-      ..lineTo(w * 0.14, h * 0.92)
-      ..quadraticBezierTo(w * 0.08, h * 0.92, w * 0.08, h * 0.85)
-      ..lineTo(w * 0.08, h * 0.15)
-      ..quadraticBezierTo(w * 0.08, h * 0.08, w * 0.14, h * 0.08)
-      ..close();
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_init) return;
+    _init = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _in.value = 1;
+      _ambient.value = 0;
+    } else {
+      _play();
+    }
+  }
 
-    canvas.drawPath(body, bPaint);
-
-    // Inner white chevron arrow pointing right inside the B shape
-    final chevronPaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.13
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    final chevron = Path()
-      ..moveTo(w * 0.34, h * 0.31)
-      ..lineTo(w * 0.55, h * 0.50)
-      ..lineTo(w * 0.34, h * 0.69);
-
-    canvas.drawPath(chevron, chevronPaint);
+  void _play() {
+    _in.forward(from: 0);
+    _ambient.forward(from: 0);
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  void dispose() {
+    _in.dispose();
+    _ambient.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.tile;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+
+    return Hero(
+      tag: AuthConstants.logoHeroTag,
+      child: GestureDetector(
+        onTap: disableAnimations ? null : _play,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_in, _ambient]),
+          builder: (context, _) {
+            final enter = Curves.easeOutBack.transform(_in.value);
+            final fade = (_in.value * 2).clamp(0.0, 1.0).toDouble();
+
+            // 2 smooth float cycles that ease back to rest at 0.
+            final lift = disableAnimations
+                ? 0.0
+                : -5.0 * math.sin(_ambient.value * math.pi * 2).abs() *
+                    (1 - _ambient.value * 0.25);
+
+            // 2 expanding pulse rings across the ambient duration.
+            final ringCycle = (_ambient.value * 2) % 1.0;
+            final showRing =
+                !disableAnimations && _ambient.isAnimating && _in.value > 0.4;
+            final ringOpacity = showRing
+                ? (0.55 * (1 - ringCycle)).clamp(0.0, 1.0).toDouble()
+                : 0.0;
+
+            return Transform.translate(
+              offset: Offset(0, lift),
+              child: Opacity(
+                opacity: fade,
+                child: Transform.rotate(
+                  angle: -25 * math.pi / 180 * (1 - enter),
+                  child: Transform.scale(
+                    scale: 0.3 + 0.7 * enter,
+                    child: SizedBox(
+                      width: t,
+                      height: t,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        clipBehavior: Clip.none,
+                        children: [
+                          if (ringOpacity > 0)
+                            Opacity(
+                              opacity: ringOpacity,
+                              child: Transform.scale(
+                                scale: 1 + 0.65 * ringCycle,
+                                child: Container(
+                                  width: t,
+                                  height: t,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(
+                                      t * 0.29,
+                                    ),
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Container(
+                            width: t,
+                            height: t,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(t * 0.29),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x40000000),
+                                  blurRadius: 20,
+                                  offset: Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: AppLogo(size: widget.logo),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
