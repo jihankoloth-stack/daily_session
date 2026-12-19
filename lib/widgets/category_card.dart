@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
+import 'package:mini_project/widgets/app_animations.dart';
 
 class CategoryStudentTile extends StatelessWidget {
   final String name;
@@ -17,20 +18,19 @@ class CategoryStudentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return PressableCard(
       color: AppTheme.cardLightBlue,
-      margin: const EdgeInsets.only(bottom: 8),
-      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         leading: CircleAvatar(
           backgroundColor: Colors.white.withValues(alpha: 0.7),
-          child: Icon(Icons.person, color: AppTheme.deepNavy),
+          child: const Icon(Icons.person, color: AppTheme.deepNavy),
         ),
         title: Text(
           name,
           style: const TextStyle(
-            fontWeight: FontWeight.bold,
+            fontWeight: FontWeight.w600,
             fontSize: 16,
             color: AppTheme.deepNavy,
           ),

@@ -4,6 +4,7 @@ import 'package:mini_project/core/theme/app_theme.dart';
 import 'package:mini_project/providers/auth_provider.dart';
 import 'package:mini_project/providers/session_provider.dart';
 import 'package:mini_project/providers/student_provider.dart';
+import 'package:mini_project/providers/theme_provider.dart';
 import 'package:mini_project/widgets/animated_logout_button.dart';
 import 'package:mini_project/widgets/app_page_body.dart';
 import 'package:mini_project/widgets/profile_animations.dart';
@@ -74,6 +75,69 @@ class _ProfileScreenState extends State<ProfileScreen>
     );
   }
 
+  Widget _buildThemeToggleCard(BuildContext context) {
+    ThemeProvider? themeProvider;
+    try {
+      themeProvider = context.watch<ThemeProvider>();
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+    final isDark = themeProvider.isDarkMode;
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkSurface : AppTheme.cardColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark ? AppTheme.darkBorder : AppTheme.outline,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: isDark ? const Color(0x2E3B82F6) : const Color(0x211D4ED8),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: isDark
+              ? const Color(0x333B82F6)
+              : AppTheme.cardSoftBlue,
+          foregroundColor: isDark
+              ? const Color(0xFF93C5FD)
+              : AppTheme.primaryColor,
+          child: Icon(
+            isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+            size: 20,
+          ),
+        ),
+        title: Text(
+          isDark ? 'Dark Mode' : 'Light Mode',
+          style: TextStyle(
+            color: isDark ? AppTheme.darkTextPrimary : AppTheme.deepNavy,
+            fontWeight: FontWeight.w600,
+            fontSize: 16,
+          ),
+        ),
+        subtitle: Text(
+          isDark
+              ? 'Tap switch to use light theme'
+              : 'Tap switch to use dark theme',
+          style: TextStyle(
+            color: isDark ? AppTheme.darkTextMuted : AppTheme.mutedText,
+            fontSize: 12,
+          ),
+        ),
+        trailing: Switch(
+          value: isDark,
+          onChanged: _loggingOut
+              ? null
+              : (val) => themeProvider!.setDarkMode(val),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AppAuthProvider>();
@@ -82,6 +146,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     final email = profile?.email ?? auth.email ?? '';
     final photoUrl = profile?.photoUrl;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     var itemIndex = 0;
 
     Widget entryItem(Widget child) => ProfileEntryItem(
@@ -104,8 +169,25 @@ class _ProfileScreenState extends State<ProfileScreen>
           child: Column(
             children: [
               entryItem(
-                Card(
-                  color: AppTheme.cardSoftBlue,
+                Container(
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppTheme.darkSurface
+                        : AppTheme.cardSoftBlue,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: isDark ? AppTheme.darkBorder : AppTheme.outline,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: isDark
+                            ? const Color(0x333B82F6)
+                            : const Color(0x211D4ED8),
+                        blurRadius: 14,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 20,
@@ -117,7 +199,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                         AnimatedProfileAvatar(
                           radius: 40,
                           child: StoredAvatar(
-                            backgroundColor: AppTheme.deepNavy,
+                            backgroundColor: isDark
+                                ? AppTheme.primaryColor
+                                : AppTheme.deepNavy,
                             radius: 40,
                             photoPath: photoUrl,
                             child: (photoUrl == null || photoUrl.isEmpty)
@@ -138,19 +222,23 @@ class _ProfileScreenState extends State<ProfileScreen>
                         Text(
                           name,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 24,
-                            color: AppTheme.deepNavy,
+                            color: isDark
+                                ? AppTheme.darkTextPrimary
+                                : AppTheme.deepNavy,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           email.isNotEmpty ? email : 'Daily Session Manager',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w500,
-                            color: Colors.black54,
+                            color: isDark
+                                ? AppTheme.darkTextMuted
+                                : Colors.black54,
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -162,16 +250,20 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: AppTheme.cardLightBlue,
+                                color: isDark
+                                    ? const Color(0x333B82F6)
+                                    : AppTheme.cardLightBlue,
                                 borderRadius: BorderRadius.circular(14),
                               ),
                               child: Text(
                                 profile?.role.label ?? 'Account',
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: AppTheme.navyBlue,
+                                  color: isDark
+                                      ? const Color(0xFF93C5FD)
+                                      : AppTheme.navyBlue,
                                 ),
                               ),
                             ),
@@ -204,7 +296,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                           ),
                         ),
                       ),
-                      if (auth.hasPasswordProvider)
+                      const SizedBox(height: 10),
+                      if (auth.hasPasswordProvider) ...[
                         entryItem(
                           ProfileCard(
                             name: 'Change Password',
@@ -216,6 +309,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                             ),
                           ),
                         ),
+                        const SizedBox(height: 10),
+                      ],
                       entryItem(
                         ProfileCard(
                           name: 'Help & Support',
@@ -225,6 +320,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                               Navigator.pushNamed(context, AppRoutes.help),
                         ),
                       ),
+                      const SizedBox(height: 10),
                       entryItem(
                         ProfileCard(
                           name: 'About App',
@@ -234,6 +330,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                               Navigator.pushNamed(context, AppRoutes.appabout),
                         ),
                       ),
+                      const SizedBox(height: 10),
+                      entryItem(_buildThemeToggleCard(context)),
                     ],
                   ),
                 ),

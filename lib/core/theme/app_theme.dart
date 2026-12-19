@@ -210,11 +210,12 @@ class AppTheme {
     ),
     cardTheme: CardThemeData(
       color: cardColor,
-      elevation: 0,
+      elevation: 4,
+      shadowColor: const Color(0x331D4ED8),
       margin: const EdgeInsets.symmetric(vertical: 6),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         side: const BorderSide(color: outline),
       ),
     ),
@@ -378,6 +379,276 @@ class AppTheme {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: const BorderSide(color: outline),
+      ),
+    ),
+  );
+
+  // Dark Mode Palette & Theme
+  static const Color darkBackground = Color(0xFF0B1226);
+  static const Color darkSurface = Color(0xFF131D38);
+  static const Color darkBorder = Color(0xFF22325A);
+  static const Color darkTextPrimary = Color(0xFFF1F5FF);
+  static const Color darkTextMuted = Color(0xFF94A3C4);
+  static const Color darkBlueAccent = Color(0xFF3B82F6);
+  static const Color darkSoftBlueShadow = Color(0x383B82F6);
+
+  static const TextTheme _darkTextTheme = TextTheme(
+    headlineLarge: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 26,
+      fontWeight: FontWeight.w800,
+      letterSpacing: -0.5,
+      height: 1.25,
+      color: darkTextPrimary,
+    ),
+    headlineMedium: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 24,
+      fontWeight: FontWeight.w800,
+      height: 1.25,
+      fontFeatures: tabularFigures,
+      color: darkTextPrimary,
+    ),
+    headlineSmall: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 22,
+      fontWeight: FontWeight.w800,
+      letterSpacing: -0.4,
+      height: 1.25,
+      color: darkTextPrimary,
+    ),
+    titleLarge: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 20,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.3,
+      height: 1.25,
+      color: darkTextPrimary,
+    ),
+    titleMedium: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 16,
+      fontWeight: FontWeight.w600,
+      height: 1.3,
+      color: darkTextPrimary,
+    ),
+    titleSmall: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 15,
+      fontWeight: FontWeight.w700,
+      height: 1.3,
+      color: darkTextPrimary,
+    ),
+    bodyLarge: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+      height: 1.35,
+      color: darkTextPrimary,
+    ),
+    bodyMedium: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+      height: 1.35,
+      color: darkTextPrimary,
+    ),
+    bodySmall: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      height: 1.35,
+      color: darkTextMuted,
+    ),
+    labelLarge: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 16,
+      fontWeight: FontWeight.w700,
+      height: 1.25,
+    ),
+    labelMedium: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      height: 1.25,
+      color: darkTextPrimary,
+    ),
+    labelSmall: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      height: 1.25,
+    ),
+  );
+
+  static ThemeData darkTheme = ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.dark,
+    fontFamily: fontFamily,
+    primaryColor: darkBlueAccent,
+    scaffoldBackgroundColor: darkBackground,
+    dividerColor: darkBorder,
+    textTheme: _darkTextTheme,
+    colorScheme: ColorScheme.fromSeed(
+      brightness: Brightness.dark,
+      seedColor: darkBlueAccent,
+      primary: darkBlueAccent,
+      secondary: const Color(0xFF60A5FA),
+      surface: darkSurface,
+      error: errorRed,
+    ),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Color(0xFF0E1730),
+      foregroundColor: Colors.white,
+      iconTheme: IconThemeData(color: Colors.white),
+      actionsIconTheme: IconThemeData(color: Colors.white),
+      centerTitle: false,
+      toolbarHeight: 64,
+      titleSpacing: 20,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+      elevation: 0,
+      titleTextStyle: TextStyle(
+        fontFamily: fontFamily,
+        color: Colors.white,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.3,
+        height: 1.25,
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: darkSurface,
+      indicatorColor: const Color(0x333B82F6),
+      surfaceTintColor: Colors.transparent,
+      height: 70,
+      labelTextStyle: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          height: 1.25,
+          color: selected ? const Color(0xFF93C5FD) : darkTextMuted,
+        );
+      }),
+    ),
+    cardTheme: CardThemeData(
+      color: darkSurface,
+      elevation: 4,
+      shadowColor: darkSoftBlueShadow,
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: darkBorder),
+      ),
+    ),
+    listTileTheme: const ListTileThemeData(
+      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+      iconColor: Color(0xFF93C5FD),
+      textColor: darkTextPrimary,
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: darkSurface,
+      selectedColor: const Color(0x333B82F6),
+      side: const BorderSide(color: darkBorder),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      labelStyle: const TextStyle(
+        fontFamily: fontFamily,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        height: 1.25,
+        color: darkTextPrimary,
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: darkSurface,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: _darkTextTheme.titleLarge,
+      contentTextStyle: _darkTextTheme.bodyMedium,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: const BorderSide(color: darkBorder),
+      ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: darkSurface,
+      surfaceTintColor: Colors.transparent,
+      modalBackgroundColor: darkSurface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: const Color(0xFF0F1830),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: darkBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: darkBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: darkBlueAccent, width: 1.8),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: errorRed),
+      ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: darkSurface,
+      elevation: 6,
+      contentTextStyle: const TextStyle(
+        fontFamily: fontFamily,
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        color: darkTextPrimary,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: darkBorder),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: primaryColor,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        minimumSize: const Size(0, 46),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(
+          fontFamily: fontFamily,
+          fontWeight: FontWeight.w700,
+          fontSize: 16,
+        ),
+      ),
+    ),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      backgroundColor: primaryColor,
+      foregroundColor: Colors.white,
+      extendedTextStyle: TextStyle(
+        fontFamily: fontFamily,
+        fontWeight: FontWeight.w700,
+        fontSize: 14,
+      ),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? Colors.white
+            : darkTextMuted,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? darkBlueAccent
+            : const Color(0xFF1F2D4F),
       ),
     ),
   );

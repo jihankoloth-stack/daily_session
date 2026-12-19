@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
+import 'package:mini_project/widgets/app_animations.dart';
 
 class MorningActivityCard extends StatelessWidget {
   final String name;
@@ -19,10 +20,9 @@ class MorningActivityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return PressableCard(
       color: AppTheme.cardLightBlue,
-      margin: const EdgeInsets.only(bottom: 8),
-      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         leading: CircleAvatar(
           backgroundColor: Colors.white,
@@ -36,14 +36,14 @@ class MorningActivityCard extends StatelessWidget {
         title: Text(
           name,
           style: const TextStyle(
-            fontWeight: FontWeight.bold,
+            fontWeight: FontWeight.w600,
             color: AppTheme.deepNavy,
           ),
         ),
         subtitle: Text(
           '$topic\n$timeRange',
           style: const TextStyle(
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
             color: AppTheme.navyBlue,
             fontSize: 12,
           ),

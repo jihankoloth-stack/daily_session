@@ -6,6 +6,7 @@ import 'package:mini_project/screens/home/home_screen.dart';
 import 'package:mini_project/screens/profile/profile_screen.dart';
 import 'package:mini_project/screens/schedule/schedule_screen.dart';
 import 'package:mini_project/screens/students/students_screen.dart';
+import 'package:mini_project/widgets/app_animations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class BottomNavbarScreen extends StatefulWidget {
@@ -146,21 +147,10 @@ class _BottomNavbarScreenState extends State<BottomNavbarScreen> {
       ),
       bottomNavigationBar: desktop
           ? null
-          : NavigationBar(
-              backgroundColor: Colors.white,
-              indicatorColor: AppTheme.cardLightBlue,
-              surfaceTintColor: Colors.transparent,
-              height: 70,
+          : AnimatedNavBar(
               selectedIndex: _currentIndex,
-              onDestinationSelected: _switchTab,
-              destinations: [
-                for (final item in destinations)
-                  NavigationDestination(
-                    icon: Icon(item.$1),
-                    selectedIcon: Icon(item.$2, color: AppTheme.deepNavy),
-                    label: item.$3,
-                  ),
-              ],
+              destinations: destinations,
+              onSelected: _switchTab,
             ),
     );
   }

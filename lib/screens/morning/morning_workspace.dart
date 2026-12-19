@@ -2020,30 +2020,43 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         ? _name(person['id'])
         : (auth?.displayName ?? 'Advisor');
 
-    return Card(
-      color: AppTheme.navyBlue,
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.navyBlue,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x281B2559),
+            blurRadius: 18,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+        padding: const EdgeInsets.all(18),
         child: Row(
           children: [
             StoredAvatar(
-              radius: 24,
+              radius: 26,
               photoPath: person?['photo_url'] as String?,
-              backgroundColor: Colors.white.withValues(alpha: 0.16),
+              backgroundColor: const Color(0x33FFFFFF),
               child: const Icon(
-                Icons.person_outline,
+                Icons.person_outline_rounded,
                 color: Colors.white,
-                size: 24,
+                size: 26,
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 16),
             Expanded(
               child: Text(
                 advisorName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 20,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
                 ),
               ),
             ),
@@ -2058,49 +2071,48 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     required int count,
     required IconData icon,
     required VoidCallback onTap,
-  }) => Card(
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  }) => PressableCard(
+    onTap: onTap,
+    padding: const EdgeInsets.all(12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: AppTheme.cardSoftBlue,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, size: 18, color: AppTheme.primaryColor),
-                ),
-                const Spacer(),
-                Text(
-                  '$count',
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.deepNavy,
-                  ),
-                ),
-              ],
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE4ECFF),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 18, color: AppTheme.primaryColor),
             ),
-            const SizedBox(height: 10),
-            Text(
-              label,
+            const Spacer(),
+            CountUpText(
+              value: count,
               style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.navyBlue,
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+                color: AppTheme.deepNavy,
+                fontFeatures: AppTheme.tabularFigures,
               ),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 10),
+        Text(
+          label,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppTheme.navyBlue,
+          ),
+        ),
+      ],
     ),
   );
 
@@ -2224,80 +2236,70 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
         ? 'Assigned Date: ${DateFormat('d MMMM y').format(assignedDate)}'
         : 'Date not scheduled';
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _groupDetails(group, readOnly: readOnly),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return PressableCard(
+      margin: const EdgeInsets.only(bottom: 12),
+      onTap: () => _groupDetails(group, readOnly: readOnly),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: AppTheme.cardSoftBlue,
-                      borderRadius: BorderRadius.circular(12),
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE4ECFF),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.groups_rounded,
+                  color: AppTheme.primaryColor,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      groupName,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.deepNavy,
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.groups_outlined,
-                      color: AppTheme.primaryColor,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
                       children: [
-                        Text(
-                          groupName,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.deepNavy,
+                        AdvisorBadgeChip(
+                          label:
+                              '${memberships.length} ${memberships.length == 1 ? 'intern' : 'interns'}',
+                          icon: Icons.people_outline,
+                        ),
+                        if (dayLabel != null && dayLabel.isNotEmpty)
+                          AdvisorBadgeChip(
+                            label: dayLabel,
+                            icon: Icons.today_outlined,
+                            backgroundColor: AppTheme.cardLightBlue,
+                            textColor: AppTheme.deepNavy,
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            AdvisorBadgeChip(
-                              label:
-                                  '${memberships.length} ${memberships.length == 1 ? 'intern' : 'interns'}',
-                              icon: Icons.people_outline,
-                            ),
-                            if (dayLabel != null && dayLabel.isNotEmpty)
-                              AdvisorBadgeChip(
-                                label: dayLabel,
-                                icon: Icons.today_outlined,
-                                backgroundColor: AppTheme.cardLightBlue,
-                                textColor: AppTheme.deepNavy,
-                              ),
-                            if (memberships.isNotEmpty)
-                              AdvisorBadgeChip(
-                                label:
-                                    '$assignedActivityCount/${memberships.length} activities',
-                                backgroundColor:
-                                    assignedActivityCount == memberships.length
-                                    ? AppTheme.completedGreenBg
-                                    : AppTheme.pendingYellowBg,
-                                textColor:
-                                    assignedActivityCount == memberships.length
-                                    ? AppTheme.completedGreenText
-                                    : AppTheme.pendingYellowText,
-                              ),
-                          ],
-                        ),
+                        if (memberships.isNotEmpty)
+                          ProgressChip(
+                            done: assignedActivityCount,
+                            total: memberships.length,
+                          ),
                       ],
                     ),
-                  ),
-                  const Icon(Icons.chevron_right),
-                ],
+                  ],
+                ),
               ),
+              const Icon(Icons.chevron_right_rounded),
+            ],
+          ),
               if (memberRows.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 const Divider(height: 1),
@@ -2381,8 +2383,6 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
               ),
             ],
           ),
-        ),
-      ),
     );
   }
 

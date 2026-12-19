@@ -85,15 +85,15 @@ class _StaggerInState extends State<StaggerIn>
   }
 }
 
-/// Interactive card with press scale (0.97), desktop hover lift, and ripple.
+/// Interactive card: borderRadius 20, border #DBE6FB, dynamic idle/hover/press elevation.
 class PressableCard extends StatefulWidget {
   const PressableCard({
     super.key,
     required this.child,
     this.onTap,
-    this.borderRadius = 18,
-    this.color = AppTheme.cardColor,
-    this.borderColor = AppTheme.outline,
+    this.borderRadius = 20,
+    this.color,
+    this.borderColor,
     this.padding,
     this.margin,
     this.enabled = true,
@@ -102,7 +102,7 @@ class PressableCard extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
   final double borderRadius;
-  final Color color;
+  final Color? color;
   final Color? borderColor;
   final EdgeInsetsGeometry? padding;
   final EdgeInsetsGeometry? margin;
@@ -127,6 +127,11 @@ class _PressableCardState extends State<PressableCard> {
   @override
   Widget build(BuildContext context) {
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surfaceColor =
+        widget.color ?? (isDark ? AppTheme.darkSurface : AppTheme.cardColor);
+    final borderCol =
+        widget.borderColor ?? (isDark ? AppTheme.darkBorder : AppTheme.outline);
     final interactive = widget.enabled && widget.onTap != null;
     final liftY = (interactive && _hovered && !disableAnimations) ? -2.0 : 0.0;
     final scale = (interactive && _pressed && !disableAnimations) ? 0.97 : 1.0;
@@ -142,53 +147,107 @@ class _PressableCardState extends State<PressableCard> {
           _setHovered(false);
           _setPressed(false);
         },
-        child: AnimatedContainer(
-          duration: disableAnimations ? Duration.zero : AppTheme.hoverDuration,
-          curve: Curves.easeOutCubic,
-          transform: Matrix4.translationValues(0, liftY, 0),
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            boxShadow: (interactive && _hovered)
-                ? [
-                    BoxShadow(
-                      color: AppTheme.primaryColor.withValues(alpha: 0.14),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
-                    ),
-                  ]
-                : const [],
-          ),
-          child: AnimatedScale(
-            scale: scale,
-            duration:
-                disableAnimations ? Duration.zero : AppTheme.pressDuration,
+        child: AnimatedScale(
+          scale: scale,
+          duration: disableAnimations ? Duration.zero : AppTheme.pressDuration,
+          child: AnimatedContainer(
+            duration: disableAnimations ? Duration.zero : AppTheme.hoverDuration,
             curve: Curves.easeOutCubic,
-            child: Material(
-              color: widget.color,
-              shape: RoundedRectangleBorder(
-                borderRadius: radius,
-                side: widget.borderColor == null
-                    ? BorderSide.none
-                    : BorderSide(color: widget.borderColor!),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                borderRadius: radius,
-                onTap: interactive
-                    ? () {
-                        HapticFeedback.lightImpact();
-                        widget.onTap!();
-                      }
-                    : null,
-                onTapDown: interactive ? (_) => _setPressed(true) : null,
-                onTapUp: interactive ? (_) => _setPressed(false) : null,
-                onTapCancel: interactive ? () => _setPressed(false) : null,
-                child: widget.padding == null
-                    ? widget.child
-                    : Padding(padding: widget.padding!, child: widget.child),
+            transform: Matrix4.translationValues(0, liftY, 0),
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(color: borderCol),
+              // Light blue shadow across both Light and Dark themes.
+              boxShadow: [
+                BoxShadow(
+                  color: _pressed
+                      ? const Color(0x521D4ED8)
+                      : _hovered
+                          ? const Color(0x383B82F6)
+                          : (isDark
+                                ? const Color(0x2E3B82F6)
+                                : const Color(0x211D4ED8)),
+                  blurRadius: _pressed ? 24 : (_hovered ? 18 : 12),
+                  spreadRadius: _pressed ? 1 : 0,
+                  offset: Offset(0, _pressed ? 8 : 5),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: radius,
+              child: Material(
+                color: surfaceColor,
+                child: InkWell(
+                  onTap: interactive
+                      ? () {
+                          HapticFeedback.selectionClick();
+                          widget.onTap!();
+                        }
+                      : null,
+                  onHighlightChanged: interactive ? _setPressed : null,
+                  onHover: interactive ? _setHovered : null,
+                  child: widget.padding == null
+                      ? widget.child
+                      : Padding(padding: widget.padding!, child: widget.child),
+                ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Activities progress chip whose green fill animates smoothly from 0 to done/total.
+class ProgressChip extends StatelessWidget {
+  const ProgressChip({
+    super.key,
+    required this.done,
+    required this.total,
+  });
+
+  final int done;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final fraction = total == 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: disableAnimations ? fraction : 0.0, end: fraction),
+      duration: disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 700),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, _) => ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Stack(
+          children: [
+            const Positioned.fill(child: ColoredBox(color: Color(0x2612B886))),
+            Positioned.fill(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: v,
+                  child: const ColoredBox(
+                    color: Color(0x6612B886),
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              child: Text(
+                '$done/$total activities',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: const Color(0xFF0B6B52),
+                  fontFeatures: AppTheme.tabularFigures,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -622,65 +681,85 @@ class AnimatedNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final barBg = isDark ? AppTheme.darkSurface : Colors.white;
+    final borderCol = isDark ? AppTheme.darkBorder : AppTheme.outline;
+    final activeColor = isDark ? const Color(0xFF93C5FD) : AppTheme.deepNavy;
+    final pillColor = isDark
+        ? const Color(0x383B82F6)
+        : AppTheme.cardLightBlue.withValues(alpha: 0.7);
     final count = destinations.length;
     final alignX = count <= 1 ? 0.0 : -1.0 + (2.0 * selectedIndex / (count - 1));
 
-    return Stack(
-      alignment: Alignment.bottomCenter,
-      children: [
-        NavigationBar(
-          backgroundColor: Colors.white,
-          indicatorColor: Colors.transparent,
-          surfaceTintColor: Colors.transparent,
-          height: 70,
-          selectedIndex: selectedIndex,
-          onDestinationSelected: (index) {
-            HapticFeedback.lightImpact();
-            onSelected(index);
-          },
-          destinations: [
-            for (final (index, item) in destinations.indexed)
-              NavigationDestination(
-                icon: Icon(item.$1),
-                selectedIcon: TweenAnimationBuilder<double>(
-                  key: ValueKey('nav-icon-$index-$selectedIndex'),
-                  tween: Tween(
-                    begin: disableAnimations ? 1.0 : 0.7,
-                    end: 1.0,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: barBg,
+        border: Border(top: BorderSide(color: borderCol)),
+        boxShadow: [
+          BoxShadow(
+            color: isDark ? const Color(0x333B82F6) : const Color(0x241D4ED8),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        children: [
+          NavigationBar(
+            backgroundColor: Colors.transparent,
+            indicatorColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
+            height: 70,
+            selectedIndex: selectedIndex,
+            onDestinationSelected: (index) {
+              HapticFeedback.lightImpact();
+              onSelected(index);
+            },
+            destinations: [
+              for (final (index, item) in destinations.indexed)
+                NavigationDestination(
+                  icon: Icon(item.$1),
+                  selectedIcon: TweenAnimationBuilder<double>(
+                    key: ValueKey('nav-icon-$index-$selectedIndex'),
+                    tween: Tween(
+                      begin: disableAnimations ? 1.0 : 0.7,
+                      end: 1.0,
+                    ),
+                    duration: disableAnimations
+                        ? Duration.zero
+                        : const Duration(milliseconds: 300),
+                    curve: Curves.easeOutBack,
+                    builder: (context, scale, child) =>
+                        Transform.scale(scale: scale, child: child),
+                    child: Icon(item.$2, color: activeColor),
                   ),
+                  label: item.$3,
+                ),
+            ],
+          ),
+          // Sliding selected pill aligned behind the active icon.
+          IgnorePointer(
+            child: SizedBox(
+              height: 70,
+              child: SafeArea(
+                top: false,
+                child: AnimatedAlign(
                   duration: disableAnimations
                       ? Duration.zero
-                      : const Duration(milliseconds: 300),
+                      : AppTheme.navPillDuration,
                   curve: Curves.easeOutBack,
-                  builder: (context, scale, child) =>
-                      Transform.scale(scale: scale, child: child),
-                  child: Icon(item.$2, color: AppTheme.deepNavy),
-                ),
-                label: item.$3,
-              ),
-          ],
-        ),
-        // Sliding selected pill aligned behind the active icon.
-        IgnorePointer(
-          child: SizedBox(
-            height: 70,
-            child: SafeArea(
-              top: false,
-              child: AnimatedAlign(
-                duration: disableAnimations
-                    ? Duration.zero
-                    : AppTheme.navPillDuration,
-                curve: Curves.easeOutBack,
-                alignment: Alignment(alignX, -0.45),
-                child: FractionallySizedBox(
-                  widthFactor: 1 / count,
-                  child: Center(
-                    child: Container(
-                      width: 64,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: AppTheme.cardLightBlue.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(16),
+                  alignment: Alignment(alignX, -0.45),
+                  child: FractionallySizedBox(
+                    widthFactor: 1 / count,
+                    child: Center(
+                      child: Container(
+                        width: 64,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: pillColor,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
                       ),
                     ),
                   ),
@@ -688,8 +767,8 @@ class AnimatedNavBar extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
