@@ -386,7 +386,6 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
   final _searchController = TextEditingController();
   late final Set<String> _selectedInternIds;
   late final Map<String, MorningActivitySelection> _memberActivities;
-  DateTime? _selectedDate;
   bool _saving = false;
   String _searchQuery = '';
 
@@ -396,9 +395,6 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
     _nameController = TextEditingController(
       text: widget.existingGroup?['name'] as String? ?? '',
     );
-    _selectedDate = widget.initialAssignmentDate != null
-        ? DateUtils.dateOnly(widget.initialAssignmentDate!)
-        : null;
     _selectedInternIds = widget.initialMemberActivities.keys.toSet();
     _memberActivities = Map<String, MorningActivitySelection>.from(
       widget.initialMemberActivities,
@@ -428,12 +424,8 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
     });
   }
 
-  String _formatDateKey(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-
   Future<void> _submit() async {
     if (_saving || !(_formKey.currentState?.validate() ?? false)) return;
-    if (_selectedDate == null) return;
     setState(() => _saving = true);
     try {
       final membersPayload = _selectedInternIds.map((internId) {
@@ -449,7 +441,6 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
         if (widget.existingGroup?['id'] != null)
           'group_id': widget.existingGroup!['id'],
         'name': _nameController.text.trim(),
-        'session_date': _formatDateKey(_selectedDate!),
         'replace_members': true,
         'members': membersPayload,
       });
@@ -484,342 +475,297 @@ class _AdvisorGroupFormScreenState extends State<AdvisorGroupFormScreen> {
           ),
         ],
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Group Details',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _nameController,
-                      enabled: !_saving,
-                      decoration: const InputDecoration(
-                        labelText: 'Group Name *',
-                        hintText: 'e.g., Group 1, Group 2, Group 3',
-                        prefixIcon: Icon(Icons.groups_outlined),
-                      ),
-                      validator: (value) =>
-                          value == null || value.trim().isEmpty
-                          ? 'Please enter a group name'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    FormField<DateTime>(
-                      initialValue: _selectedDate,
-                      validator: (_) => _selectedDate == null
-                          ? 'Please select an assignment date'
-                          : null,
-                      builder: (field) => InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: _saving
-                            ? null
-                            : () async {
-                                final today = DateUtils.dateOnly(
-                                  DateTime.now().toUtc().add(
-                                    const Duration(hours: 5, minutes: 30),
-                                  ),
-                                );
-                                final initial =
-                                    _selectedDate != null &&
-                                        !_selectedDate!.isBefore(today)
-                                    ? _selectedDate!
-                                    : today;
-                                final firstDate =
-                                    _selectedDate != null &&
-                                        _selectedDate!.isBefore(today)
-                                    ? _selectedDate!
-                                    : today;
-                                final picked = await showDatePicker(
-                                  context: context,
-                                  initialDate: initial,
-                                  firstDate: firstDate,
-                                  lastDate: today.add(
-                                    const Duration(days: 365),
-                                  ),
-                                );
-                                if (picked != null && mounted) {
-                                  final dateOnly = DateUtils.dateOnly(picked);
-                                  setState(() => _selectedDate = dateOnly);
-                                  field.didChange(dateOnly);
-                                }
-                              },
-                        child: InputDecorator(
-                          decoration: InputDecoration(
-                            labelText: 'Assignment Date *',
-                            prefixIcon: const Icon(
-                              Icons.calendar_today_outlined,
-                            ),
-                            suffixIcon: const Icon(
-                              Icons.event_available_outlined,
-                            ),
-                            errorText: field.errorText,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Form(
+            key: _formKey,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Group Details',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _nameController,
+                          enabled: !_saving,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            labelText: 'Group Name *',
+                            hintText: 'e.g., Flutter Batch A',
+                            prefixIcon: Icon(Icons.groups_outlined),
                           ),
+                          validator: (value) =>
+                              value == null || value.trim().isEmpty
+                              ? 'Please enter a group name'
+                              : null,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Select Interns (${_selectedInternIds.length}/${widget.interns.length})',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      if (widget.interns.isNotEmpty)
+                        TextButton(
+                          onPressed: _saving
+                              ? null
+                              : () {
+                                  setState(() {
+                                    if (_selectedInternIds.length ==
+                                        widget.interns.length) {
+                                      _selectedInternIds.clear();
+                                    } else {
+                                      for (final intern in widget.interns) {
+                                        _selectedInternIds.add(
+                                          intern['id'] as String,
+                                        );
+                                      }
+                                    }
+                                  });
+                                },
                           child: Text(
-                            _selectedDate == null
-                                ? 'Select assignment date'
-                                : DateFormat('d MMMM y').format(_selectedDate!),
-                            style: TextStyle(
-                              color: _selectedDate == null
-                                  ? AppTheme.mutedText
-                                  : AppTheme.deepNavy,
-                              fontWeight: _selectedDate == null
-                                  ? FontWeight.w400
-                                  : FontWeight.w600,
-                            ),
+                            _selectedInternIds.length == widget.interns.length
+                                ? 'Clear all'
+                                : 'Select all',
                           ),
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Select Interns (${_selectedInternIds.length}/${widget.interns.length})',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
+                    ],
                   ),
-                  if (widget.interns.isNotEmpty)
-                    TextButton(
-                      onPressed: _saving
+                ),
+                const SizedBox(height: 6),
+                if (widget.interns.length > 6) ...[
+                  TextField(
+                    controller: _searchController,
+                    decoration: InputDecoration(
+                      hintText: 'Search assigned interns...',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _searchQuery.isEmpty
                           ? null
-                          : () {
-                              setState(() {
-                                if (_selectedInternIds.length ==
-                                    widget.interns.length) {
-                                  _selectedInternIds.clear();
-                                } else {
-                                  for (final intern in widget.interns) {
-                                    _selectedInternIds.add(
-                                      intern['id'] as String,
-                                    );
-                                  }
-                                }
-                              });
-                            },
+                          : IconButton(
+                              icon: const Icon(Icons.clear),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                            ),
+                    ),
+                    onChanged: (value) =>
+                        setState(() => _searchQuery = value.trim()),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (widget.interns.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(18),
                       child: Text(
-                        _selectedInternIds.length == widget.interns.length
-                            ? 'Clear all'
-                            : 'Select all',
+                        'No interns are currently assigned to you. Interns who choose you during signup will appear here automatically.',
                       ),
                     ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-            if (widget.interns.length > 6) ...[
-              TextField(
-                controller: _searchController,
-                decoration: InputDecoration(
-                  hintText: 'Search assigned interns...',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: _searchQuery.isEmpty
-                      ? null
-                      : IconButton(
-                          icon: const Icon(Icons.clear),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                        ),
-                ),
-                onChanged: (value) =>
-                    setState(() => _searchQuery = value.trim()),
-              ),
-              const SizedBox(height: 10),
-            ],
-            if (widget.interns.isEmpty)
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Text(
-                    'No interns are currently assigned to you. Interns who choose you during signup will appear here automatically.',
-                  ),
-                ),
-              )
-            else if (filteredInterns.isEmpty)
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Text('No interns match your search.'),
-                ),
-              )
-            else
-              for (final intern in filteredInterns) ...[
-                Builder(
-                  builder: (context) {
-                    final id = intern['id'] as String;
-                    final selected = _selectedInternIds.contains(id);
-                    final selection = _memberActivities[id];
-                    final option = MorningActivityCatalog.byKey(
-                      selection?.activity,
-                    );
-                    return Card(
-                      color: selected ? AppTheme.cardSoftBlue : Colors.white,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: _saving
-                                  ? null
-                                  : () {
-                                      setState(() {
-                                        if (selected) {
-                                          _selectedInternIds.remove(id);
-                                        } else {
-                                          _selectedInternIds.add(id);
-                                        }
-                                      });
-                                    },
-                              child: Row(
-                                children: [
-                                  Checkbox(
-                                    value: selected,
-                                    onChanged: _saving
-                                        ? null
-                                        : (checked) {
-                                            setState(() {
-                                              if (checked == true) {
-                                                _selectedInternIds.add(id);
-                                              } else {
-                                                _selectedInternIds.remove(id);
-                                              }
-                                            });
-                                          },
-                                  ),
-                                  StoredAvatar(
-                                    radius: 18,
-                                    photoPath: intern['photo_url'] as String?,
-                                    backgroundColor: AppTheme.cardLightBlue,
-                                    child: const Icon(
-                                      Icons.person_outline,
-                                      size: 18,
-                                      color: AppTheme.navyBlue,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      _displayNameOf(intern),
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        color: AppTheme.deepNavy,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                  )
+                else if (filteredInterns.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(18),
+                      child: Text('No interns match your search.'),
+                    ),
+                  )
+                else
+                  for (final intern in filteredInterns) ...[
+                    Builder(
+                      builder: (context) {
+                        final id = intern['id'] as String;
+                        final selected = _selectedInternIds.contains(id);
+                        final selection = _memberActivities[id];
+                        final option = MorningActivityCatalog.byKey(
+                          selection?.activity,
+                        );
+                        return Card(
+                          color: selected ? AppTheme.cardSoftBlue : Colors.white,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
                             ),
-                            if (selected) ...[
-                              const SizedBox(height: 8),
-                              Padding(
-                                padding: const EdgeInsets.only(left: 12),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(12),
                                   onTap: _saving
                                       ? null
-                                      : () => _pickActivityForIntern(intern),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: option != null
-                                            ? AppTheme.primaryColor
-                                            : AppTheme.outline,
+                                      : () {
+                                          setState(() {
+                                            if (selected) {
+                                              _selectedInternIds.remove(id);
+                                            } else {
+                                              _selectedInternIds.add(id);
+                                            }
+                                          });
+                                        },
+                                  child: Row(
+                                    children: [
+                                      Checkbox(
+                                        value: selected,
+                                        onChanged: _saving
+                                            ? null
+                                            : (checked) {
+                                                setState(() {
+                                                  if (checked == true) {
+                                                    _selectedInternIds.add(id);
+                                                  } else {
+                                                    _selectedInternIds.remove(
+                                                      id,
+                                                    );
+                                                  }
+                                                });
+                                              },
                                       ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          option?.icon ??
-                                              Icons.add_task_outlined,
+                                      StoredAvatar(
+                                        radius: 18,
+                                        photoPath:
+                                            intern['photo_url'] as String?,
+                                        backgroundColor: AppTheme.cardLightBlue,
+                                        child: const Icon(
+                                          Icons.person_outline,
                                           size: 18,
-                                          color: option != null
-                                              ? AppTheme.primaryColor
-                                              : AppTheme.mutedText,
+                                          color: AppTheme.navyBlue,
                                         ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            option != null
-                                                ? option.label
-                                                : 'Select Morning Activity (optional)',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 13,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          _displayNameOf(intern),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: AppTheme.deepNavy,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (selected) ...[
+                                  const SizedBox(height: 8),
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 12),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(10),
+                                      onTap: _saving
+                                          ? null
+                                          : () => _pickActivityForIntern(
+                                              intern,
+                                            ),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 8,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color: option != null
+                                                ? AppTheme.primaryColor
+                                                : AppTheme.outline,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              option?.icon ??
+                                                  Icons.add_task_outlined,
+                                              size: 18,
                                               color: option != null
                                                   ? AppTheme.primaryColor
                                                   : AppTheme.mutedText,
                                             ),
-                                          ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                option != null
+                                                    ? option.label
+                                                    : 'Assign task to intern',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w600,
+                                                  fontSize: 13,
+                                                  color: option != null
+                                                      ? AppTheme.primaryColor
+                                                      : AppTheme.mutedText,
+                                                ),
+                                              ),
+                                            ),
+                                            const Icon(
+                                              Icons.keyboard_arrow_down_rounded,
+                                              size: 20,
+                                              color: AppTheme.mutedText,
+                                            ),
+                                          ],
                                         ),
-                                        const Icon(
-                                          Icons.keyboard_arrow_down_rounded,
-                                          size: 20,
-                                          color: AppTheme.mutedText,
-                                        ),
-                                      ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
               ],
-          ],
+            ),
+          ),
         ),
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-          child: ElevatedButton.icon(
-            onPressed: _saving ? null : _submit,
-            icon: _saving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.check_rounded),
-            label: Text(
-              _saving
-                  ? 'Saving Group...'
-                  : (isEdit ? 'Save Group Changes' : 'Create Group'),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _saving ? null : _submit,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.check_rounded),
+                  label: Text(
+                    _saving
+                        ? 'Saving Group...'
+                        : (isEdit ? 'Save Group Changes' : 'Create Group'),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -1822,340 +1768,317 @@ Future<void> showAssignMorningSessionSheet({
   MorningRow? initialSession,
   DateTime? initialDate,
 }) async {
-  final eligibleGroups = groups
-      .where((g) => getMembershipsForGroup(g['id'] as String).isNotEmpty)
-      .toList();
-  if (eligibleGroups.isEmpty) {
+  if (groups.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Create a group and add at least one intern before assigning a Morning Session.',
+          'Create a group before assigning a Morning Session.',
         ),
       ),
     );
     return;
   }
 
-  final now = DateUtils.dateOnly(
-    DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30)),
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (sheetContext) => _AssignMorningSessionSheet(
+      eligibleGroups: groups,
+      getMembershipsForGroup: getMembershipsForGroup,
+      getInternById: getInternById,
+      runCommand: runCommand,
+      initialGroup: initialGroup,
+      initialSession: initialSession,
+      initialDate: initialDate,
+    ),
   );
-  String selectedGroupId =
-      initialGroup?['id'] as String? ??
-      (eligibleGroups.first['id'] as String);
-  String? selectedSessionId = initialSession?['id'] as String?;
-  DateTime selectedDate =
-      DateTime.tryParse(initialSession?['session_date']?.toString() ?? '') ??
-      (initialDate != null ? DateUtils.dateOnly(initialDate) : now);
-  final dayController = TextEditingController(
-    text:
-        (initialSession?['day_label'] as String?) ??
-        (initialGroup?['day_label'] as String?) ??
-        '',
-  );
-  final notesController = TextEditingController();
-  final activityOverrides = <String, MorningActivitySelection>{};
+}
 
-  try {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        var saving = false;
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
-            final memberships = getMembershipsForGroup(selectedGroupId);
-            final selectedGroup = eligibleGroups.firstWhere(
-              (g) => g['id'] == selectedGroupId,
-              orElse: () => eligibleGroups.first,
-            );
-            final dateText = MaterialLocalizations.of(
-              context,
-            ).formatMediumDate(selectedDate);
+class _AssignMorningSessionSheet extends StatefulWidget {
+  const _AssignMorningSessionSheet({
+    required this.eligibleGroups,
+    required this.getMembershipsForGroup,
+    required this.getInternById,
+    required this.runCommand,
+    this.initialGroup,
+    this.initialSession,
+    this.initialDate,
+  });
 
-            return Padding(
-              padding: EdgeInsets.fromLTRB(20, 4, 20, 16 + viewInsets),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+  final List<MorningRow> eligibleGroups;
+  final List<MorningRow> Function(String groupId) getMembershipsForGroup;
+  final MorningRow? Function(String internId) getInternById;
+  final Future<bool> Function(String action, MorningRow args) runCommand;
+  final MorningRow? initialGroup;
+  final MorningRow? initialSession;
+  final DateTime? initialDate;
+
+  @override
+  State<_AssignMorningSessionSheet> createState() =>
+      _AssignMorningSessionSheetState();
+}
+
+class _AssignMorningSessionSheetState
+    extends State<_AssignMorningSessionSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final DateTime _now;
+  late String _selectedGroupId;
+  DateTime? _selectedDate;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _now = DateUtils.dateOnly(
+      DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30)),
+    );
+    _selectedGroupId =
+        widget.initialGroup?['id'] as String? ??
+        (widget.eligibleGroups.first['id'] as String);
+    final sessionDate = DateTime.tryParse(
+      widget.initialSession?['session_date']?.toString() ?? '',
+    );
+    _selectedDate =
+        sessionDate ??
+        (widget.initialDate != null
+            ? DateUtils.dateOnly(widget.initialDate!)
+            : null);
+  }
+
+  String _formatDateKey(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+  Future<void> _save() async {
+    if (_saving || !(_formKey.currentState?.validate() ?? false)) return;
+    if (_selectedDate == null) return;
+    setState(() => _saving = true);
+    final ok = await widget.runCommand('assign_group_session', {
+      'group_id': _selectedGroupId,
+      if (widget.initialSession?['id'] != null)
+        'session_id': widget.initialSession!['id']
+      else
+        'session_date': _formatDateKey(_selectedDate!),
+    });
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
+    final dateText = _selectedDate == null
+        ? 'Select session date'
+        : DateFormat('d MMMM y').format(_selectedDate!);
+    final memberships = widget.getMembershipsForGroup(_selectedGroupId);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 4, 20, 16 + viewInsets),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+        ),
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Assign Morning Session',
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Assign Morning Session',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Select a group and date to publish the Morning Session with each intern\'s assigned activity.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 14),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            DropdownButtonFormField<String>(
-                              initialValue: selectedGroupId,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Group',
-                                prefixIcon: Icon(Icons.groups_outlined),
-                              ),
-                              items: [
-                                for (final g in eligibleGroups)
-                                  DropdownMenuItem(
-                                    value: g['id'] as String,
-                                    child: Text(
-                                      (g['day_label'] as String?)?.isNotEmpty ==
-                                              true
-                                          ? '${g['name']} · ${g['day_label']}'
-                                          : '${g['name']}',
-                                    ),
-                                  ),
-                              ],
-                              onChanged: saving
-                                  ? null
-                                  : (value) {
-                                      if (value == null) return;
-                                      final g = eligibleGroups.firstWhere(
-                                        (row) => row['id'] == value,
-                                      );
-                                      setModalState(() {
-                                        selectedGroupId = value;
-                                        if (dayController.text.trim().isEmpty &&
-                                            (g['day_label'] as String?)
-                                                    ?.isNotEmpty ==
-                                                true) {
-                                          dayController.text =
-                                              g['day_label'] as String;
-                                        }
-                                      });
-                                    },
-                            ),
-                            const SizedBox(height: 12),
-                            if (initialSession == null)
-                              InkWell(
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: saving
-                                    ? null
-                                    : () async {
-                                        final picked = await showDatePicker(
-                                          context: context,
-                                          initialDate: selectedDate.isBefore(now)
-                                              ? now
-                                              : selectedDate,
-                                          firstDate: now,
-                                          lastDate: DateTime(
-                                            now.year + 5,
-                                            12,
-                                            31,
-                                          ),
-                                        );
-                                        if (picked != null) {
-                                          setModalState(() {
-                                            selectedDate = picked;
-                                            selectedSessionId = null;
-                                          });
-                                        }
-                                      },
-                                child: InputDecorator(
-                                  decoration: const InputDecoration(
-                                    labelText: 'Session Date',
-                                    prefixIcon: Icon(
-                                      Icons.calendar_today_outlined,
-                                    ),
-                                    suffixIcon: Icon(Icons.edit_calendar),
-                                  ),
-                                  child: Text(dateText),
-                                ),
-                              )
-                            else
-                              InputDecorator(
-                                decoration: const InputDecoration(
-                                  labelText: 'Scheduled Date',
-                                  prefixIcon: Icon(
-                                    Icons.calendar_today_outlined,
-                                  ),
-                                ),
-                                child: Text(dateText),
-                              ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: dayController,
-                              enabled: !saving,
-                              decoration: const InputDecoration(
-                                labelText: 'Day Label (optional)',
-                                hintText: 'e.g., First Day, Fourth Day',
-                                prefixIcon: Icon(Icons.today_outlined),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: notesController,
-                              enabled: !saving,
-                              maxLength: 500,
-                              decoration: const InputDecoration(
-                                labelText: 'Session Instructions (optional)',
-                                hintText:
-                                    'Notes shared with participants in this session',
-                                prefixIcon: Icon(Icons.notes_outlined),
-                                counterText: '',
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              'Participating Interns (${memberships.length})',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 6),
-                            for (final m in memberships)
-                              Builder(
-                                builder: (context) {
-                                  final internId = m['intern_id'] as String;
-                                  final intern = getInternById(internId);
-                                  if (intern == null) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  final override = activityOverrides[internId];
-                                  final actKey =
-                                      override?.activity ??
-                                      (m['activity'] as String?);
-                                  final option = MorningActivityCatalog.byKey(
-                                    actKey,
-                                  );
-                                  return Card(
-                                    child: ListTile(
-                                      dense: true,
-                                      leading: Icon(
-                                        option?.icon ??
-                                            Icons.person_outline_rounded,
-                                        color: option != null
-                                            ? AppTheme.primaryColor
-                                            : AppTheme.mutedText,
-                                      ),
-                                      title: Text(
-                                        _displayNameOf(intern),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      subtitle: Text(
-                                        option?.label ??
-                                            'Tap to select activity',
-                                        style: TextStyle(
-                                          color: option != null
-                                              ? AppTheme.primaryColor
-                                              : AppTheme.mutedText,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      trailing: const Icon(Icons.edit_outlined),
-                                      onTap: saving
-                                          ? null
-                                          : () async {
-                                              final picked =
-                                                  await showActivityPickerSheet(
-                                                    context: context,
-                                                    internName: _displayNameOf(
-                                                      intern,
-                                                    ),
-                                                    currentActivity: actKey,
-                                                    currentNotes:
-                                                        override?.notes ??
-                                                        (m['activity_notes']
-                                                            as String?),
-                                                    allowClear: false,
-                                                  );
-                                              if (picked != null) {
-                                                setModalState(() {
-                                                  activityOverrides[internId] =
-                                                      picked;
-                                                });
-                                              }
-                                            },
-                                    ),
-                                  );
-                                },
-                              ),
-                          ],
+                const SizedBox(height: 4),
+                Text(
+                  'Select a group and session date. Group interns and their assigned tasks load automatically.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: _selectedGroupId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Select Group *',
+                    prefixIcon: Icon(Icons.groups_outlined),
+                  ),
+                  items: [
+                    for (final g in widget.eligibleGroups)
+                      DropdownMenuItem(
+                        value: g['id'] as String,
+                        child: Text(
+                          '${g['name']}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (value) {
+                          if (value == null) return;
+                          setState(() => _selectedGroupId = value);
+                        },
+                  validator: (value) => value == null || value.isEmpty
+                      ? 'Please select a group'
+                      : null,
+                ),
+                const SizedBox(height: 14),
+                FormField<DateTime>(
+                  initialValue: _selectedDate,
+                  validator: (_) => _selectedDate == null
+                      ? 'Please select a session date'
+                      : null,
+                  builder: (field) => InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: _saving
+                        ? null
+                        : () async {
+                            final initial =
+                                _selectedDate != null &&
+                                    !_selectedDate!.isBefore(_now)
+                                ? _selectedDate!
+                                : _now;
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: initial,
+                              firstDate: _now,
+                              lastDate: DateTime(_now.year + 5, 12, 31),
+                            );
+                            if (picked != null && mounted) {
+                              final dateOnly = DateUtils.dateOnly(picked);
+                              setState(() => _selectedDate = dateOnly);
+                              field.didChange(dateOnly);
+                            }
+                          },
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Session Date *',
+                        prefixIcon: const Icon(Icons.calendar_today_outlined),
+                        suffixIcon: const Icon(Icons.edit_calendar),
+                        errorText: field.errorText,
+                      ),
+                      child: Text(
+                        dateText,
+                        style: TextStyle(
+                          color: _selectedDate == null
+                              ? AppTheme.mutedText
+                              : AppTheme.deepNavy,
+                          fontWeight: _selectedDate == null
+                              ? FontWeight.w500
+                              : FontWeight.w600,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    ElevatedButton.icon(
-                      onPressed: saving
-                          ? null
-                          : () async {
-                              setModalState(() => saving = true);
-                              final dateKey =
-                                  '${selectedDate.year.toString().padLeft(4, '0')}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}';
-                              final overridesPayload = activityOverrides.entries
-                                  .where((e) => e.value.activity != null)
-                                  .map(
-                                    (e) => {
-                                      'intern_id': e.key,
-                                      'activity': e.value.activity,
-                                      if (e.value.notes != null)
-                                        'notes': e.value.notes,
-                                    },
-                                  )
-                                  .toList();
-                              final dayText = dayController.text.trim();
-                              final notesText = notesController.text.trim();
-                              final ok = await runCommand(
-                                'assign_group_session',
-                                {
-                                  'group_id': selectedGroup['id'],
-                                  if (selectedSessionId != null)
-                                    'session_id': selectedSessionId
-                                  else
-                                    'session_date': dateKey,
-                                  if (dayText.isNotEmpty) 'day_label': dayText,
-                                  if (notesText.isNotEmpty)
-                                    'content': notesText,
-                                  if (overridesPayload.isNotEmpty)
-                                    'member_activities': overridesPayload,
-                                },
-                              );
-                              if (!context.mounted) return;
-                              setModalState(() => saving = false);
-                              if (ok) {
-                                Navigator.pop(sheetContext);
-                              }
-                            },
-                      icon: saving
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.check_circle_outline),
-                      label: Text(
-                        saving ? 'Saving Session...' : 'Save Morning Session',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Group Interns & Assigned Tasks (${memberships.length})',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                if (memberships.isEmpty)
+                  const Card(
+                    color: AppTheme.cardSoftBlue,
+                    child: Padding(
+                      padding: EdgeInsets.all(14),
+                      child: Text(
+                        'No interns added to this group yet.',
+                        style: TextStyle(color: AppTheme.mutedText),
                       ),
                     ),
-                  ],
+                  )
+                else
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Column(
+                        children: [
+                          for (final (idx, m) in memberships.indexed) ...[
+                            if (idx > 0) const Divider(height: 12),
+                            Builder(
+                              builder: (context) {
+                                final internId = m['intern_id'] as String;
+                                final intern = widget.getInternById(internId);
+                                final name = intern != null
+                                    ? _displayNameOf(intern)
+                                    : 'Intern';
+                                final taskOption = MorningActivityCatalog.byKey(
+                                  m['activity'] as String?,
+                                );
+                                return Row(
+                                  children: [
+                                    Icon(
+                                      taskOption?.icon ??
+                                          Icons.person_outline_rounded,
+                                      size: 18,
+                                      color: taskOption != null
+                                          ? AppTheme.primaryColor
+                                          : AppTheme.mutedText,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.deepNavy,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    AdvisorBadgeChip(
+                                      label: taskOption?.label ?? 'No task',
+                                      backgroundColor: taskOption != null
+                                          ? AppTheme.cardSoftBlue
+                                          : AppTheme.backgroundColor,
+                                      textColor: taskOption != null
+                                          ? AppTheme.primaryColor
+                                          : AppTheme.mutedText,
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 20),
+                ElevatedButton.icon(
+                  onPressed: _saving ? null : _save,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.check_circle_outline),
+                  label: Text(
+                    _saving ? 'Saving Session...' : 'Save Morning Session',
+                  ),
                 ),
-              ),
-            );
-          },
-        );
-      },
+              ],
+            ),
+          ),
+        ),
+      ),
     );
-  } finally {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      dayController.dispose();
-      notesController.dispose();
-    });
   }
 }
 

@@ -8,9 +8,16 @@ Future<bool> showConfirmDialog({
   String confirmLabel = 'Delete',
   Color confirmColor = AppTheme.errorRed,
 }) async {
-  final result = await showDialog<bool>(
+  final disableAnimations = MediaQuery.disableAnimationsOf(context);
+  final result = await showGeneralDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: Colors.black54,
+    transitionDuration: disableAnimations
+        ? Duration.zero
+        : const Duration(milliseconds: 350),
+    pageBuilder: (ctx, animation, secondaryAnimation) => AlertDialog(
       scrollable: true,
       icon: Icon(
         confirmColor == AppTheme.errorRed
@@ -35,6 +42,21 @@ Future<bool> showConfirmDialog({
         ),
       ],
     ),
+    transitionBuilder: (ctx, animation, secondaryAnimation, child) {
+      if (disableAnimations) return child;
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutBack,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.8, end: 1.0).animate(curved),
+          child: child,
+        ),
+      );
+    },
   );
   return result ?? false;
 }

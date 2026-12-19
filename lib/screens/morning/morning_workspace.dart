@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:intl/intl.dart';
 import 'package:mini_project/core/routes/app_routes.dart';
 import 'package:mini_project/core/theme/app_theme.dart';
@@ -12,6 +13,7 @@ import 'package:mini_project/screens/morning/evening_session_form_screen.dart';
 import 'package:mini_project/screens/morning/student_rating_screen.dart';
 import 'package:mini_project/services/morning_push_service.dart';
 import 'package:mini_project/services/morning_repository.dart';
+import 'package:mini_project/widgets/app_animations.dart';
 import 'package:mini_project/widgets/stored_avatar.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -46,6 +48,9 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
   bool _loading = true;
   bool _saving = false;
   int _tab = 0;
+  int _previousTab = 0;
+  bool _fabVisible = true;
+  bool _fabExtended = true;
   int _generation = 0;
   String _internSearch = '';
   String? _highlightedAssignmentId;
@@ -1078,11 +1083,206 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                 )
               else
                 ...scheduledSessions.take(4).map(_sessionTile),
+              const SizedBox(height: 12),
+              _adminTodaysEveningSessionSection(),
             ],
           );
         },
       ),
   ];
+
+  Widget _adminTodaysEveningSessionSection() {
+    final todayIst = _istTodayDateOnly();
+    final todayKey = _dateKey(todayIst);
+    final todayFormatted = DateFormat('d MMMM y').format(todayIst);
+    final seenIds = <String>{};
+    final todayTopics = _rows('evening_topics').where((row) {
+      final rawDate = row['scheduled_date']?.toString().trim() ?? '';
+      final datePart = rawDate.length >= 10 ? rawDate.substring(0, 10) : rawDate;
+      if (datePart != todayKey) return false;
+      final id = row['id']?.toString() ?? '';
+      if (id.isNotEmpty && !seenIds.add(id)) return false;
+      return true;
+    }).toList();
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.outline),
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.navyBlue.withValues(alpha: 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [AppTheme.navyBlue, AppTheme.primaryColor],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.nights_stay_rounded,
+                    color: Colors.white,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        "Today's Evening Session",
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.navyBlue,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.calendar_today_outlined,
+                            size: 13,
+                            color: AppTheme.primaryColor,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            todayFormatted,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.primaryColor,
+                              fontFeatures: AppTheme.tabularFigures,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (todayTopics.isNotEmpty)
+                  AdvisorBadgeChip(
+                    label:
+                        '${todayTopics.length} ${todayTopics.length == 1 ? 'topic' : 'topics'}',
+                    backgroundColor: AppTheme.cardSoftBlue,
+                    textColor: AppTheme.primaryColor,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (todayTopics.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 16,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.cardSoftBlue,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.outline),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.bedtime_outlined,
+                      size: 20,
+                      color: AppTheme.mutedText,
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'No Evening Session scheduled for today.',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: AppTheme.mutedText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Column(
+                children: [
+                  for (final (index, row) in todayTopics.indexed) ...[
+                    if (index > 0) const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.cardSoftBlue,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppTheme.outline),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 24,
+                            height: 24,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withValues(
+                                alpha: 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${index + 1}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.primaryColor,
+                                fontFeatures: AppTheme.tabularFigures,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              row['topic']?.toString() ?? '',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.navyBlue,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   List<Widget> _userHomeWidgets() {
     final todayKey = _dateKey(_istTodayDateOnly());
@@ -2300,6 +2500,18 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                                 label: _date(session['session_date']),
                                 icon: Icons.calendar_today_outlined,
                               ),
+                            AdvisorBadgeChip(
+                              label: MorningActivityCatalog.labelFor(
+                                assignment['category'] as String?,
+                                fallback: 'Morning Task',
+                              ),
+                              icon: MorningActivityCatalog.byKey(
+                                    assignment['category'] as String?,
+                                  )?.icon ??
+                                  Icons.assignment_outlined,
+                              backgroundColor: AppTheme.cardSoftBlue,
+                              textColor: AppTheme.primaryColor,
+                            ),
                             if (dayLabel.trim().isNotEmpty)
                               AdvisorBadgeChip(
                                 label: dayLabel.trim(),
@@ -2480,7 +2692,7 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
           ),
         )
       else
-        for (final assignment in assignments.take(3))
+        for (final assignment in assignments)
           _advisorMorningSessionCard(assignment),
     ];
   }
@@ -3347,209 +3559,265 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
     },
   );
 
+  bool _handleScroll(UserScrollNotification notification) {
+    if (notification.direction == ScrollDirection.reverse) {
+      if (_fabExtended || _fabVisible) {
+        setState(() {
+          _fabExtended = false;
+          _fabVisible = false;
+        });
+      }
+    } else if (notification.direction == ScrollDirection.forward) {
+      if (!_fabExtended || !_fabVisible) {
+        setState(() {
+          _fabExtended = true;
+          _fabVisible = true;
+        });
+      }
+    }
+    return false;
+  }
+
+  Widget _buildSkeleton() {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          children: const [
+            ShimmerBox(width: double.infinity, height: 96, borderRadius: 20),
+            SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: ShimmerBox(
+                    width: double.infinity,
+                    height: 82,
+                    borderRadius: 16,
+                  ),
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: ShimmerBox(
+                    width: double.infinity,
+                    height: 82,
+                    borderRadius: 16,
+                  ),
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: ShimmerBox(
+                    width: double.infinity,
+                    height: 82,
+                    borderRadius: 16,
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: 16),
+            ShimmerBox(width: 140, height: 18, borderRadius: 8),
+            SizedBox(height: 10),
+            ShimmerBox(width: double.infinity, height: 120, borderRadius: 18),
+            SizedBox(height: 12),
+            ShimmerBox(width: double.infinity, height: 120, borderRadius: 18),
+            SizedBox(height: 12),
+            ShimmerBox(width: double.infinity, height: 92, borderRadius: 18),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final unread = _rows(
       'notifications',
     ).where((row) => row['read_at'] == null).length;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final dir = _tab >= _previousTab ? 1.0 : -1.0;
+
+    final navDestinations = _admin
+        ? const [
+            (Icons.home_outlined, Icons.home_rounded, 'Home'),
+            (Icons.people_outline, Icons.people_rounded, 'Advisors'),
+            (Icons.calendar_month_outlined, Icons.calendar_month_rounded, 'Sessions'),
+            (Icons.nights_stay_outlined, Icons.nights_stay_rounded, 'Evening Session'),
+            (Icons.star_outline_rounded, Icons.star_rounded, 'Rating'),
+          ]
+        : _advisor
+        ? const [
+            (Icons.home_outlined, Icons.home_rounded, 'Home'),
+            (Icons.people_outline, Icons.people_rounded, 'Interns'),
+            (Icons.groups_outlined, Icons.groups_rounded, 'Groups'),
+            (Icons.calendar_month_outlined, Icons.calendar_month_rounded, 'Sessions'),
+            (Icons.star_outline_rounded, Icons.star_rounded, 'Rating'),
+          ]
+        : const [
+            (Icons.home_outlined, Icons.home_rounded, 'Home'),
+            (Icons.people_outline, Icons.people_rounded, 'My Topics'),
+            (Icons.groups_outlined, Icons.groups_rounded, 'Groups'),
+            (Icons.calendar_month_outlined, Icons.calendar_month_rounded, 'Sessions'),
+          ];
+
+    Widget? fab;
+    if (_admin && (_tab == 0 || _tab == 3)) {
+      fab = AnimatedFab(
+        icon: Icons.add,
+        label: 'Add Evening Session',
+        visible: _fabVisible && !_saving,
+        extended: _fabExtended,
+        onPressed: () => _openEveningTopicForm(),
+      );
+    } else if (_advisor && _tab == 2) {
+      fab = AnimatedFab(
+        icon: Icons.add,
+        label: 'Create group',
+        visible: _fabVisible && !_saving,
+        extended: _fabExtended,
+        onPressed: () => _editGroup(),
+      );
+    } else if (_advisor && _tab == 3) {
+      fab = AnimatedFab(
+        icon: Icons.event_available_outlined,
+        label: 'Assign session',
+        visible: _fabVisible && !_saving,
+        extended: _fabExtended,
+        onPressed: () =>
+            _openAssignMorningSession(initialDate: _selectedScheduleDate),
+      );
+    }
+
+    final Widget tabBody = (_admin || _advisor) && _tab == 4
+        ? Column(
+            children: [
+              if (_saving) const LinearProgressIndicator(),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Card(
+                    child: ListTile(
+                      title: Text(_error!),
+                      trailing: IconButton(
+                        tooltip: 'Retry',
+                        icon: const Icon(Icons.refresh),
+                        onPressed: _reload,
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: _reload,
+                  child: StudentRatingsTab(
+                    role: widget.role,
+                    userId: widget.userId,
+                    data: _data,
+                    selectedDate: _selectedRatingDate,
+                    onDateChanged: (date) {
+                      setState(() => _selectedRatingDate = date);
+                    },
+                    onSaveRating: _savePerformanceRating,
+                    fetchHistoryForStudent: _repository.fetchRatingsForStudent,
+                    resolveName: _name,
+                    formatDate: _date,
+                  ),
+                ),
+              ),
+            ],
+          )
+        : RefreshIndicator(
+            onRefresh: _reload,
+            child: NotificationListener<UserScrollNotification>(
+              onNotification: _handleScroll,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                    children: [
+                      if (_saving) const LinearProgressIndicator(),
+                      if (_error != null)
+                        Card(
+                          child: ListTile(
+                            title: Text(_error!),
+                            trailing: IconButton(
+                              tooltip: 'Retry',
+                              icon: const Icon(Icons.refresh),
+                              onPressed: _reload,
+                            ),
+                          ),
+                        ),
+                      for (final (i, item) in _content().indexed)
+                        StaggerIn(
+                          key: ValueKey('tab-$_tab-item-$i'),
+                          index: i,
+                          child: item,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Morning Sessions'),
         actions: [
-          IconButton(
-            tooltip: 'Notifications',
+          AnimatedBellButton(
+            badgeCount: unread,
             onPressed: _notifications,
-            icon: Badge(
-              isLabelVisible: unread > 0,
-              label: Text('$unread'),
-              child: const Icon(Icons.notifications_outlined),
-            ),
           ),
-          IconButton(
-            tooltip: 'Profile',
+          AnimatedProfileIconButton(
+            icon: Icons.account_circle_outlined,
             onPressed: () => Navigator.pushNamed(context, AppRoutes.profile),
-            icon: const Icon(Icons.account_circle_outlined),
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : (_admin || _advisor) && _tab == 4
-          ? Column(
-              children: [
-                if (_saving) const LinearProgressIndicator(),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: Card(
-                      child: ListTile(
-                        title: Text(_error!),
-                        trailing: IconButton(
-                          tooltip: 'Retry',
-                          icon: const Icon(Icons.refresh),
-                          onPressed: _reload,
-                        ),
-                      ),
-                    ),
-                  ),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: _reload,
-                    child: StudentRatingsTab(
-                      role: widget.role,
-                      userId: widget.userId,
-                      data: _data,
-                      selectedDate: _selectedRatingDate,
-                      onDateChanged: (date) {
-                        setState(() => _selectedRatingDate = date);
-                      },
-                      onSaveRating: _savePerformanceRating,
-                      fetchHistoryForStudent: _repository.fetchRatingsForStudent,
-                      resolveName: _name,
-                      formatDate: _date,
-                    ),
+      body: AnimatedSwitcher(
+        duration: disableAnimations
+            ? Duration.zero
+            : AppTheme.tabTransitionDuration,
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: _loading
+            ? KeyedSubtree(
+                key: const ValueKey('workspace-loading'),
+                child: _buildSkeleton(),
+              )
+            : TweenAnimationBuilder<double>(
+                key: ValueKey('workspace-tab-$_tab'),
+                tween: Tween(begin: disableAnimations ? 1.0 : 0.0, end: 1.0),
+                duration: disableAnimations
+                    ? Duration.zero
+                    : AppTheme.tabTransitionDuration,
+                curve: Curves.easeOutCubic,
+                builder: (context, v, child) => Opacity(
+                  opacity: v.clamp(0.0, 1.0),
+                  child: Transform.translate(
+                    offset: Offset((1 - v) * 20 * dir, 0),
+                    child: child,
                   ),
                 ),
-              ],
-            )
-          : RefreshIndicator(
-              onRefresh: _reload,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-                children: [
-                  if (_saving) const LinearProgressIndicator(),
-                  if (_error != null)
-                    Card(
-                      child: ListTile(
-                        title: Text(_error!),
-                        trailing: IconButton(
-                          tooltip: 'Retry',
-                          icon: const Icon(Icons.refresh),
-                          onPressed: _reload,
-                        ),
-                      ),
-                    ),
-                  ..._content(),
-                ],
+                child: tabBody,
               ),
-            ),
-      floatingActionButton: _admin && (_tab == 0 || _tab == 3)
-          ? FloatingActionButton.extended(
-              onPressed: _saving ? null : () => _openEveningTopicForm(),
-              icon: const Icon(Icons.add),
-              label: const Text('Add Evening Session'),
-            )
-          : _advisor && _tab == 2
-          ? FloatingActionButton.extended(
-              onPressed: _saving ? null : () => _editGroup(),
-              icon: const Icon(Icons.add),
-              label: const Text('Create group'),
-            )
-          : _advisor && _tab == 3
-          ? FloatingActionButton.extended(
-              onPressed: _saving
-                  ? null
-                  : () => _openAssignMorningSession(
-                        initialDate: _selectedScheduleDate,
-                      ),
-              icon: const Icon(Icons.event_available_outlined),
-              label: const Text('Assign session'),
-            )
-          : null,
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: Colors.white,
-        indicatorColor: AppTheme.cardLightBlue,
-        surfaceTintColor: Colors.transparent,
+      ),
+      floatingActionButton: fab,
+      bottomNavigationBar: AnimatedNavBar(
         selectedIndex: (_admin || _advisor)
             ? _tab.clamp(0, 4)
             : _tab.clamp(0, 3),
-        onDestinationSelected: (tab) => setState(() => _tab = tab),
-        destinations: _admin
-            ? const [
-                NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  selectedIcon: Icon(Icons.home_rounded, color: AppTheme.deepNavy),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.people_outline),
-                  selectedIcon: Icon(
-                    Icons.people_rounded,
-                    color: AppTheme.deepNavy,
-                  ),
-                  label: 'Advisors',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.calendar_month_outlined),
-                  selectedIcon: Icon(
-                    Icons.calendar_month_rounded,
-                    color: AppTheme.deepNavy,
-                  ),
-                  label: 'Sessions',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.nights_stay_outlined),
-                  selectedIcon: Icon(
-                    Icons.nights_stay_rounded,
-                    color: AppTheme.deepNavy,
-                  ),
-                  label: 'Evening Session',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.star_outline_rounded),
-                  selectedIcon: Icon(
-                    Icons.star_rounded,
-                    color: AppTheme.deepNavy,
-                  ),
-                  label: 'Rating',
-                ),
-              ]
-            : _advisor
-            ? const [
-                NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.people_outline),
-                  label: 'Interns',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.groups_outlined),
-                  label: 'Groups',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.calendar_month_outlined),
-                  label: 'Sessions',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.star_outline_rounded),
-                  selectedIcon: Icon(
-                    Icons.star_rounded,
-                    color: AppTheme.deepNavy,
-                  ),
-                  label: 'Rating',
-                ),
-              ]
-            : const [
-                NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.people_outline),
-                  label: 'My Topics',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.groups_outlined),
-                  label: 'Groups',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.calendar_month_outlined),
-                  label: 'Sessions',
-                ),
-              ],
+        destinations: navDestinations,
+        onSelected: (tab) {
+          if (tab == _tab) return;
+          setState(() {
+            _previousTab = _tab;
+            _tab = tab;
+            _fabVisible = true;
+            _fabExtended = true;
+          });
+        },
       ),
     );
   }

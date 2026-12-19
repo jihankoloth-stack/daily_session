@@ -50,6 +50,47 @@ void _setViewport(WidgetTester tester, Size size) {
 }
 
 void main() {
+  testWidgets('Profile entry animation respects reduced motion and duration', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(1280, 900));
+
+    Widget buildProfile({required bool disableAnimations}) {
+      return MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => AppAuthProvider()),
+          ChangeNotifierProvider(create: (_) => StudentProvider()),
+          ChangeNotifierProvider(create: (_) => SessionProvider()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: disableAnimations),
+            child: const ProfileScreen(),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildProfile(disableAnimations: false));
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is ConstrainedBox && widget.constraints.maxWidth == 520,
+      ),
+      findsOneWidget,
+    );
+    final appBarSlide = find.byKey(const ValueKey('profile-app-bar-slide'));
+    expect(appBarSlide, findsOneWidget);
+    expect(tester.widget<SlideTransition>(appBarSlide).position.value.dy, -1);
+
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.widget<SlideTransition>(appBarSlide).position.value.dy, 0);
+
+    await tester.pumpWidget(buildProfile(disableAnimations: true));
+    expect(find.byKey(const ValueKey('profile-app-bar-slide')), findsNothing);
+  });
+
   testWidgets('Splash can start auth and replace the route', (tester) async {
     final auth = _StartupAuth();
     await tester.pumpWidget(

@@ -19,15 +19,21 @@ class BottomNavbarScreen extends StatefulWidget {
 
 class _BottomNavbarScreenState extends State<BottomNavbarScreen> {
   late int _currentIndex;
+  late int _previousIndex;
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    _previousIndex = widget.initialIndex;
   }
 
   Future<void> _switchTab(int index) async {
-    setState(() => _currentIndex = index);
+    if (index == _currentIndex) return;
+    setState(() {
+      _previousIndex = _currentIndex;
+      _currentIndex = index;
+    });
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(AppConstants.prefLastTabIndex, index);
   }
@@ -107,7 +113,34 @@ class _BottomNavbarScreenState extends State<BottomNavbarScreen> {
 
           Expanded(
             key: const ValueKey('tab-content'),
-            child: IndexedStack(index: _currentIndex, children: pages),
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey('tab-anim-$_currentIndex'),
+              tween: Tween(
+                begin: MediaQuery.disableAnimationsOf(context) ? 1.0 : 0.0,
+                end: 1.0,
+              ),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : AppTheme.tabTransitionDuration,
+              curve: Curves.easeOutCubic,
+              builder: (context, v, child) {
+                final dir = _currentIndex >= _previousIndex ? 1.0 : -1.0;
+                return Opacity(
+                  opacity: v.clamp(0.0, 1.0),
+                  child: Transform.translate(
+                    offset: Offset((1 - v) * 20 * dir, 0),
+                    child: child,
+                  ),
+                );
+              },
+              child: IndexedStack(
+                index: _currentIndex,
+                children: [
+                  for (final (index, page) in pages.indexed)
+                    TickerMode(enabled: _currentIndex == index, child: page),
+                ],
+              ),
+            ),
           ),
         ],
       ),
