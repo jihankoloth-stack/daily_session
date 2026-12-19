@@ -1033,6 +1033,8 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
           );
         },
       ),
+      const SizedBox(height: 12),
+      _adminTodaysEveningSessionSection(),
       _section(
         'Advisors Summary',
         _activeAdvisors
@@ -1083,8 +1085,6 @@ class _MorningWorkspaceState extends State<MorningWorkspace>
                 )
               else
                 ...scheduledSessions.take(4).map(_sessionTile),
-              const SizedBox(height: 12),
-              _adminTodaysEveningSessionSection(),
             ],
           );
         },
